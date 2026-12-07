@@ -62,6 +62,7 @@ import re
 import shutil
 import subprocess
 import sys
+import tempfile
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -266,20 +267,22 @@ def thunk_object(names: list[str]) -> bytes:
 def compile_cpp(src: Path, obj: Path, options: list[str]) -> Path:
     """Compile one source with the pinned compiler and the project's flags (config/flags.txt) plus options."""
     flags = (decomp.CONFIG / "flags.txt").read_text().split()
-    env = dict(os.environ, WINEPREFIX=decomp.WINEPREFIX, WINEDEBUG="-all", WINEDLLOVERRIDES="mscoree,mshtml=",
-               WINEPATH=f"{decomp.winpath(decomp.VC6 / 'VC98/Bin')};{decomp.winpath(decomp.VC6 / 'Common/MSDev98/Bin')}",
-               INCLUDE=f"{decomp.winpath(decomp.DX9_INCLUDE)};{decomp.winpath(decomp.VC6 / 'VC98/Include')}")
-    env.pop("DISPLAY", None)
-    env.pop("WAYLAND_DISPLAY", None)
     opts = [f"/FI{decomp.winpath(decomp.ROOT / o[3:])}" if o.startswith("/FI") else o for o in options]
     obj.parent.mkdir(parents=True, exist_ok=True)
     obj.unlink(missing_ok=True)
     with decomp.prefix_lock():
-        r = subprocess.run(["wine", str(decomp.VC6 / "VC98/Bin/CL.EXE"), "/nologo", "/c", *flags, *opts,
-                            f"/Fo{decomp.winpath(obj)}", decomp.winpath(src)], env=env, cwd=src.parent,
-                           capture_output=True, text=True, errors="replace", timeout=600)
-    if not obj.exists():
-        raise SystemExit(f"{src}: compile failed\n{r.stdout}{r.stderr}")
+        paths = decomp.compiler_paths()
+        env = decomp.compiler_env(paths)
+        with tempfile.TemporaryFile(mode="w+", errors="replace", dir=obj.parent) as stdout, \
+                tempfile.TemporaryFile(mode="w+", errors="replace", dir=obj.parent) as stderr:
+            r = subprocess.run(["wine", paths["CL"], "/nologo", "/c", *flags, *opts,
+                                f"/Fo{decomp.winpath(obj)}", decomp.winpath(src)], env=env, cwd=src.parent,
+                               stdout=stdout, stderr=stderr, timeout=600)
+            stdout.seek(0)
+            stderr.seek(0)
+            out_text, err_text = stdout.read(), stderr.read()
+    if r.returncode != 0 or not obj.exists():
+        raise SystemExit(f"{src}: compile failed\n{out_text}{err_text}")
     return obj
 
 
@@ -287,7 +290,7 @@ def third_party(out: Path) -> list[Path]:
     """Compile config/link-sources.sha256's sources (each checked against its pin first) into out/third-party."""
     if not SOURCES.exists():
         return []
-    sources = read_sources(SOURCES.read_text(), ROOTS)
+    sources = read_sources(SOURCES.read_text(), {"vc6": decomp.VC6, "lab": decomp.LAB})
     verify([(p, d) for p, d, _o in sources])
     return [compile_cpp(p, out / "third-party" / p.with_suffix(".obj").name, opts)
             for p, _d, opts in sources if p.suffix.lower() == ".cpp"]
@@ -312,21 +315,39 @@ NATIVE_CRT = decomp.VC6 / "os/system/MSVCRT.DLL"
 
 
 def link_prefix(base: Path | None = None) -> Path:
-    """The Wine prefix the linker runs in: a copy of the base prefix (made on first use, like decomp.checkout_prefix)
-    whose 32-bit msvcrt.dll is the pinned native one. Named by the DLL's digest, shared by every checkout (the linker
-    reads and writes only Z: paths), and repaired if the DLL there no longer matches the pin."""
-    base = base or decomp.BASE_PREFIX
+    """The Wine prefix the linker runs in: a copy of the base prefix (BEA_WINEPREFIX when set, else BEA_WINE_BASE;
+    made on first use, like decomp.checkout_prefix) whose 32-bit msvcrt.dll is the pinned native one. Named by the
+    DLL's digest, shared by every checkout (the linker reads and writes only Z: paths), and repaired if the DLL there
+    no longer matches the pin."""
+    if base is None:
+        base = Path(os.environ["BEA_WINEPREFIX"]) if os.environ.get("BEA_WINEPREFIX") else decomp.BASE_PREFIX
     digest = sha256(NATIVE_CRT)
     prefix = base.with_name(f"{base.name}-link-msvcrt-{digest[:12]}")
     crt = prefix / "drive_c/windows/syswow64/msvcrt.dll"
-    if not prefix.exists():
-        staging = prefix.with_name(prefix.name + ".partial")
-        shutil.rmtree(staging, ignore_errors=True)
-        shutil.copytree(base, staging, symlinks=True, ignore=shutil.ignore_patterns(".onslaught-decomp.lock", "ONSLAUGHT2"))
-        (staging / "drive_c/windows/syswow64/msvcrt.dll").write_bytes(NATIVE_CRT.read_bytes())
-        staging.rename(prefix)
-    if sha256(crt) != digest:
-        crt.write_bytes(NATIVE_CRT.read_bytes())
+    prefix.parent.mkdir(parents=True, exist_ok=True)
+    lock_path = prefix.with_name(f".{prefix.name}.init.lock")
+    with open(lock_path, "w") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        try:
+            if not prefix.exists():
+                if not base.exists():
+                    raise SystemExit(f"Wine prefix {base} does not exist: set BEA_WINEPREFIX or BEA_WINE_BASE "
+                                     "to an initialized prefix")
+                tmp_dir = Path(tempfile.mkdtemp(prefix=f".{prefix.name}.partial-", dir=prefix.parent))
+                try:
+                    staging = tmp_dir / prefix.name
+                    shutil.copytree(base, staging, symlinks=True, ignore=shutil.ignore_patterns(".onslaught-decomp.lock", "ONSLAUGHT2"))
+                    staged_crt = staging / "drive_c/windows/syswow64/msvcrt.dll"
+                    staged_crt.parent.mkdir(parents=True, exist_ok=True)
+                    staged_crt.write_bytes(NATIVE_CRT.read_bytes())
+                    staging.rename(prefix)
+                finally:
+                    shutil.rmtree(tmp_dir, ignore_errors=True)
+            if not crt.exists() or sha256(crt) != digest:
+                crt.parent.mkdir(parents=True, exist_ok=True)
+                crt.write_bytes(NATIVE_CRT.read_bytes())
+        finally:
+            fcntl.flock(lock, fcntl.LOCK_UN)
     return prefix
 
 
@@ -350,7 +371,9 @@ def unresolved(log: str) -> list[str]:
 def link(build: Path, out: Path, with_provisional: bool = True, order: Path | None = None,
          lib_order: Path | None = None) -> dict:
     decomp.check_toolchain()
-    inputs = read_inputs(INPUTS.read_text(), ROOTS)
+    decomp.require_inputs("LAB")
+    roots = {"vc6": decomp.VC6, "lab": decomp.LAB}
+    inputs = read_inputs(INPUTS.read_text(), roots)
     verify(inputs)
     objs = objects(build, OBJECT_ORDER.read_text() if OBJECT_ORDER.exists() else None, decomp.ROOT / "src")
     if not objs:
@@ -376,8 +399,16 @@ def link(build: Path, out: Path, with_provisional: bool = True, order: Path | No
     env.pop("WAYLAND_DISPLAY", None)
     with open(prefix / ".onslaught-decomp.lock", "w") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
-        r = subprocess.run(["wine", str(decomp.VC6 / "VC98/Bin/LINK.EXE"), "@" + decomp.winpath(rsp)], env=env,
-                           cwd=out, capture_output=True, text=True, errors="replace", timeout=1800)
+        try:
+            with tempfile.TemporaryFile(mode="w+", errors="replace", dir=out) as stdout, \
+                    tempfile.TemporaryFile(mode="w+", errors="replace", dir=out) as stderr:
+                r = subprocess.run(["wine", str(decomp.VC6 / "VC98/Bin/LINK.EXE"), "@" + decomp.winpath(rsp)], env=env,
+                                   cwd=out, stdout=stdout, stderr=stderr, timeout=1800)
+                stdout.seek(0)
+                stderr.seek(0)
+                r = subprocess.CompletedProcess(r.args, r.returncode, stdout.read(), stderr.read())
+        finally:
+            fcntl.flock(lock, fcntl.LOCK_UN)
     if not native_crt_loaded(r.stderr):
         raise SystemExit(f"{prefix}: the linker did not load the native MSVCRT.dll; its fold order would be Wine's")
     log = (r.stdout + "\n".join(l for l in r.stderr.splitlines() if ":loaddll:" not in l)).replace("\r", "")
@@ -413,6 +444,8 @@ def main() -> None:
     ap.add_argument("--no-provisional", action="store_true", help="leave out linklib/ (the link then leaves symbols unresolved)")
     a = ap.parse_args()
     out = a.out.resolve()
+    if not a.no_compare:
+        decomp.require_inputs("SPECIMEN")
     lib_order = None if a.no_lib_order else (a.lib_order or (LIBRARY_ORDER if LIBRARY_ORDER.exists() else None))
     manifest = link(a.build.resolve(), out, not a.no_provisional, a.order.resolve() if a.order else None,
                     lib_order.resolve() if lib_order else None)

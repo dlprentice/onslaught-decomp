@@ -242,14 +242,55 @@ def aligned_compare(R, C, rva_regions=()) -> dict:
     return out
 
 
+OWNERS = [   # (class prefix, area, fixable from source?)
+    (".text game: initializer funclets", "initializer set", "source; mixermap/texture ZERO_FVECTOR are a candidate concession"),
+    (".text game: inline/ICF", "emission / ICF", "source (inline-ness, defining object), then ICF survivors follow"),
+    (".text game: extra code", "placement + the rows' owners", "source (our helpers retail inlined or lacks)"),
+    (".text game: missing code", "placement + the rows' owners", "source"),
+    (".text game: function size", "placement + the rows' owners", "source (unmatched rows, COMDAT carries, padding)"),
+    (".text game: large span", "placement", "source; listing truncated, inspect the event"),
+    (".text game: own function out of order", "in-object order", "source (definition order, statics after first caller); net 0 when only order"),
+    ("library: libcmt", "CRT identity", "not source: needs retail's exact LIBCMT build; else concession"),
+    ("library: d3dx9", "library identity", "not source: d3dx9 build/version; pairing churn among similar codecs inflates abs"),
+    ("library: nvtristrip", "NvTriStrip prebuilt library", "not source: prebuilt UT2003 lib (RemoveSmallStrips differs)"),
+    ("library: dxerr9", "library identity", "not source"),
+    ("missing objects", "missing objects", "source: write the missing objects"),
+    (".rdata", "link data", "source (definition order of strings/constants/vtables per object); some follow code"),
+    (".data (initialized)", "link data", "source"),
+    (".bss object size: retail larger", "link data + missing objects", "source: missing statics/objects or unreferenced .bss placeholders"),
+    (".bss object size: ours larger", "link data", "source: our declared .bss size or extra symbols"),
+    (".bss object order", "link data", "source (link object order / .bss placement)"),
+    (".bss", "link data", "source (PCH symbol-creation order rule); dynamic-init family has candidate concessions"),
+    ("imports/IAT", "imports", "link inputs (import-lib member order); bounded open puzzle"),
+    ("Rich header", "imports/objects", "derived: object and import counts (13x 0x0b, import pulls)"),
+    ("header fields", "derived", "follows section sizes"),
+    (".rsrc", "derived", "follows the .data/.bss extent; resource bytes equal when rebased"),
+]
+
+
+def owner_of(cls: str) -> tuple[str, str]:
+    return next(((o, f) for k, o, f in OWNERS if cls.startswith(k)), ("?", "?"))
+
+
+def display_path(path: Path, root: Path) -> str:
+    """A report-safe label for PATH without local absolute machine prefixes."""
+    try:
+        rel = path.resolve().relative_to(root.resolve()).as_posix()
+        return rel or "."
+    except ValueError:
+        return path.name or "."
+
+
 def run(linkdir: Path, out: Path) -> dict:
+    decomp.require_inputs("SPECIMEN")
     CHECKOUT, LINKDIR, OUT = decomp.ROOT, linkdir, out
     OUT.mkdir(parents=True, exist_ok=True)
 
     R = PeImage(decomp.SPECIMEN, decomp.SPECIMEN_SHA256)
     C = PeImage(LINKDIR / "BEA.exe")
     BASE = R.image_base
-    report: dict = {"checkout": str(CHECKOUT), "linkdir": str(LINKDIR)}
+    link_label = display_path(LINKDIR, CHECKOUT)
+    report: dict = {"checkout": ".", "linkdir": link_label}
 
 
     def subprocess_head() -> str:
@@ -1055,36 +1096,6 @@ def run(linkdir: Path, out: Path) -> dict:
                        "library_unpaired_ours": len(lib_unpaired), "funclets": len(funclet_pairs)}
 
     # ---------------------------------------------------------------- areas and fixability
-    OWNERS = [   # (class prefix, area, fixable from source?)
-        (".text game: initializer funclets", "initializer set", "source; mixermap/texture ZERO_FVECTOR are a candidate concession"),
-        (".text game: inline/ICF", "emission / ICF", "source (inline-ness, defining object), then ICF survivors follow"),
-        (".text game: extra code", "placement + the rows' owners", "source (our helpers retail inlined or lacks)"),
-        (".text game: missing code", "placement + the rows' owners", "source"),
-        (".text game: function size", "placement + the rows' owners", "source (unmatched rows, COMDAT carries, padding)"),
-        (".text game: large span", "placement", "source; listing truncated, inspect the event"),
-        (".text game: own function out of order", "in-object order", "source (definition order, statics after first caller); net 0 when only order"),
-        ("library: libcmt", "CRT identity", "not source: needs retail's exact LIBCMT build; else concession"),
-        ("library: d3dx9", "library identity", "not source: d3dx9 build/version; pairing churn among similar codecs inflates abs"),
-        ("library: nvtristrip", "NvTriStrip prebuilt library", "not source: prebuilt UT2003 lib (RemoveSmallStrips differs)"),
-        ("library: dxerr9", "library identity", "not source"),
-        ("missing objects", "missing objects", "source: write the missing objects"),
-        (".rdata", "link data", "source (definition order of strings/constants/vtables per object); some follow code"),
-        (".data (initialized)", "link data", "source"),
-        (".bss extent: retail storage", "link data + missing objects", "source: the missing statics/objects named by the object column"),
-        (".bss extent: our storage", "link data", "source: our .bss symbols retail's code never pins (counterparts of the missing side, or extra)"),
-        (".bss extent: our item larger", "link data", "source (our declared size)"),
-        (".bss", "link data", "source (PCH LIFO order rule); dynamic-init family has candidate concessions"),
-        ("imports/IAT", "imports", "link inputs (import-lib member order); bounded open puzzle"),
-        ("Rich header", "imports/objects", "derived: object and import counts (13x 0x0b, import pulls)"),
-        ("header fields", "derived", "follows section sizes"),
-        (".rsrc", "derived", "follows the .data/.bss extent; resource bytes equal when rebased"),
-    ]
-
-
-    def owner(cls: str) -> tuple[str, str]:
-        return next(((o, f) for k, o, f in OWNERS if cls.startswith(k)), ("?", "?"))
-
-
     def net_of(v: dict) -> int:
         return sum(x.get("step", x.get("bytes", 0)) for x in v["list"] if isinstance(x.get("step", x.get("bytes", 0)), int))
 
@@ -1099,7 +1110,9 @@ def run(linkdir: Path, out: Path) -> dict:
       f"bytes of slack above retail's size and {(next(s_[2] for s_ in R.sections if s_[0] == '.text') - 1) % 0x1000:,} below).** "
       f".bss extent {report['bss_split']['difference']:+,} bytes (moves .rsrc).")
     w("")
-    w(f"Candidate: `{LINKDIR}/BEA.exe` (checkout `{CHECKOUT}`, {subprocess_head()}), against the pinned retail specimen. "
+    head = report["head"]
+    head_note = f" ({head})" if head else ""
+    w(f"Candidate: `{link_label}/BEA.exe`{head_note}, against the pinned retail specimen. "
       "Generated by `tools/inventory.py`; rerun after each integration (see the end).")
     w("")
     w("## 1. Bytes at the same address")
@@ -1155,7 +1168,7 @@ def run(linkdir: Path, out: Path) -> dict:
     w("| class | net | abs | items | owner | fix |")
     w("|---|---:|---:|---:|---|---|")
     for k, v in report["root_causes"].items():
-        o, f = owner(k)
+        o, f = owner_of(k)
         w(f"| {k} | {net_of(v):+,} | {v['bytes']:,} | {v['items']} | {o} | {f} |")
     w("")
     uc = report["same_address"]
@@ -1251,13 +1264,13 @@ def run(linkdir: Path, out: Path) -> dict:
                 a += 1
     report["unpaired_runs"] = sorted(runs_, key=lambda x: -x["bytes"])
     report["unpaired_buckets"] = {f"{s_} {b:08x}": n for (s_, b), n in sorted(ub.items())}
-    json.dump(report, open(OUT / "inventory.json", "w"), indent=1, default=str)
+    with (OUT / "inventory.json").open("w") as f:
+        json.dump(report, f, indent=1, default=str)
     with open(OUT / "INVENTORY.md", "a") as f:
         f.write("\n## Unpaired bytes by 16 KB bucket (retail address)\n\n")
-        f.write("First version: the large .rdata buckets 005f4000..0060c000 hold library data (DxErr9's error-name and\n"
-                "description strings, d3dx9 tables) and the EH FuncInfo/unwind tables (0x5f0000, 0x610000); 005e8000 holds\n"
-                "float tables. None of these are pinned by symbols the matched game code implies, so they are not paired\n"
-                "yet; next step: pair library data by our map's library publics and EH tables by their parent function.\n\n")
+        f.write("Remaining unpaired bytes after code, relocation-pinned data, EH-table and content-chunk pairing.\n"
+                "Large .rdata buckets typically hold unpinned library data (such as DxErr9 strings and d3dx9 tables)\n"
+                "whose addresses are not implied by matched game code.\n\n")
         f.write("| bucket | unpaired bytes |\n|---|---:|\n")
         for k, n in sorted(ub.items(), key=lambda kv: -kv[1])[:20]:
             f.write(f"| {k[0]} {k[1]:08x} | {n:,} |\n")

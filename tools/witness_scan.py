@@ -84,7 +84,7 @@ def check(wt: Path, spec: dict) -> dict:
     return judge(r.stdout, r.stderr, spec)
 
 
-def main() -> None:
+def main(argv=None) -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("checkout", type=Path)
     ap.add_argument("witness", choices=W)
@@ -92,27 +92,37 @@ def main() -> None:
     ap.add_argument("--state-only", action="store_true")
     ap.add_argument("--where", choices=("spec", "first", "last"), default="spec", help="insertion point: the witness anchor, after the first #include (common.h), or after the last")
     ap.add_argument("--json", type=Path)
-    a = ap.parse_args()
+    a = ap.parse_args(argv)
     wt, spec = a.checkout.resolve(), W[a.witness]
     path = wt / "src" / spec["file"]
-    orig = path.read_text()
-    lines = orig.split("\n")
-    at = anchor_line(lines, spec, a.where)
     ks = [0] if a.state_only else parse_range(a.k)
+    orig_bytes = None
+    lines = None
+    at = None
+    dirty = False
+    if any(k != 0 for k in ks):
+        orig_bytes = path.read_bytes()
+        lines = orig_bytes.decode("latin-1").split("\n")
+        at = anchor_line(lines, spec, a.where)
     results = {}
     try:
         for k in ks:
-            decl = "".join(f" void PchProbeDecl{i}();" for i in range(k))
-            new = list(lines)
             if k:
+                decl = "".join(f" void PchProbeDecl{i}();" for i in range(k))
+                new = list(lines)
                 new[at] = new[at] + decl
-            path.write_text("\n".join(new))
+                path.write_bytes("\n".join(new).encode("latin-1"))
+                dirty = True
+            elif dirty and orig_bytes is not None:
+                path.write_bytes(orig_bytes)
+                dirty = False
             t0 = time.time()
             res = check(wt, spec)
             results[k] = res
             print(f"{a.witness} k={k:<3} {'PASS' if res['pass'] else 'FAIL'} {res['rows']} {'(compile failed)' if res['compile_failed'] else ''} {time.time()-t0:.0f}s", flush=True)
     finally:
-        path.write_text(orig)
+        if dirty and orig_bytes is not None:
+            path.write_bytes(orig_bytes)
     passing = [k for k, v in results.items() if v["pass"]]
     print(f"{a.witness}: passing k = {passing}")
     if a.json:

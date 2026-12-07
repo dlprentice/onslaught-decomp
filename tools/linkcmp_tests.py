@@ -3,8 +3,11 @@ import tempfile
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
+from unittest.mock import patch
 
 from tools import linkcmp
+
+decomp = linkcmp.decomp
 
 
 def image(sections):
@@ -53,6 +56,15 @@ class Symbols(unittest.TestCase):
         self.assertEqual(out["implied_symbols"]["at_retail_address"], 1)
         self.assertEqual(out["implied_symbols"]["in_map"], 1)
         self.assertEqual(out["annotated_functions"]["elsewhere"], [("b", "00000024", "00000020")])
+
+
+class InputGuards(unittest.TestCase):
+    def test_write_expected_requires_specimen_when_unset(self):
+        with tempfile.TemporaryDirectory() as d, patch.object(decomp, "SPECIMEN", decomp.UNSET / "BEA_PRISTINE"):
+            with self.assertRaises(SystemExit) as stopped:
+                linkcmp.write_expected(Path(d) / "exp.json")
+        self.assertIn("BEA_PRISTINE", str(stopped.exception))
+        self.assertNotIn("nonexistent-unset", str(stopped.exception))
 
 
 if __name__ == "__main__":

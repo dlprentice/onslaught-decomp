@@ -28,6 +28,22 @@ SPDX-FileCopyrightText = ["Microsoft Corporation (DirectX SDK sample application
                           "David Prentice and the onslaught-decomp contributors"]
 SPDX-License-Identifier = "LicenseRef-Microsoft-DirectX-SDK-Sample AND GPL-3.0-only"
 
+# src/WavRead.h is written for this project in place of the DirectX SDK sample's header (THIRD-PARTY.md).
+[[annotations]]
+path = "src/WavRead.h"
+precedence = "override"
+SPDX-FileCopyrightText = "David Prentice and the onslaught-decomp contributors"
+SPDX-License-Identifier = "GPL-3.0-only"
+
+# src/adpcm.c holds the public IMA ADPCM reference step tables (Jack Jansen's reference implementation), not from
+# Stuart Gillam's source release (THIRD-PARTY.md).
+[[annotations]]
+path = "src/adpcm.c"
+precedence = "override"
+SPDX-FileCopyrightText = ["Jack Jansen (public IMA ADPCM reference tables)",
+                          "David Prentice and the onslaught-decomp contributors"]
+SPDX-License-Identifier = "GPL-3.0-only"
+
 # Xiph.Org's libogg and libvorbis 1.0: the header declarations, and the decode loop of decoder_example.c (THIRD-PARTY.md).
 [[annotations]]
 path = ["src/oggvorbis.h", "src/OggFileRead.cpp"]
@@ -35,9 +51,9 @@ SPDX-FileCopyrightText = ["Xiph.Org Foundation (libogg and libvorbis 1.0)",
                           "David Prentice and the onslaught-decomp contributors"]
 SPDX-License-Identifier = "GPL-3.0-only AND BSD-3-Clause"
 
-# Documentation and notes.
+# Documentation, notes and GitHub Markdown templates.
 [[annotations]]
-path = ["*.md", "notes/**", "docs/**", "tools/**/README.md", "config/README.md"]
+path = ["*.md", "notes/**", "docs/**", "tools/**/README.md", "config/README.md", ".github/**/*.md"]
 precedence = "override"
 SPDX-FileCopyrightText = "David Prentice and the onslaught-decomp contributors"
 SPDX-License-Identifier = "CC-BY-SA-4.0"

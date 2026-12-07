@@ -90,8 +90,9 @@ When `config/classes.tsv` is present beside `config/functions.tsv`, a second sta
 
 - **primary label**: labels the table `Class__vftable` (or `Class__vftable_0xOFFSET` when `subobjectOffset` is non-zero).
   The five unused zero-slot rows are skipped and counted as `vftables_unused`.
-- **plate comment**: adds one line, `Onslaught decomp vftable: Class (+0xOFFSET, N slots; bases: ...)`, preserving any
-  existing comment lines.
+- **plate comment**: adds one line, `Onslaught decomp vftable: Class (+0xOFFSET, N slots); bases: ...` (or
+  `Onslaught decomp vftable: Class (+0xOFFSET, N slots)` when the class has no base classes), preserving any existing
+  comment lines.
 
 Running it twice is safe: it makes no change the second time, and the summary shows only "unchanged" counts.
 
@@ -113,7 +114,7 @@ Counts only, printed to the Console or the headless log:
 | `overlapping_extents` | neighbouring table rows whose extents overlap (Ghidra will refuse one of each) |
 | `outside_image`, `bad_rows` | rows skipped: not inside the imported image, or without a name or size |
 | `created`, `create_refused` | functions created, and creations Ghidra refused |
-| `renamed`, `names_unchanged`, `rename_refused` | functions renamed, already right, or refused |
+| `renamed`, `renamed_with_address_suffix`, `names_unchanged`, `rename_refused` | functions renamed, suffixed on collision (`Name__ADDRESS`), already right, or refused |
 | `extents_set`, `extents_unchanged`, `extents_refused` | extents replaced, already right, or refused (another function holds part of the range) |
 | `comments_added`, `comments_updated`, `comments_unchanged`, `no_source_file` | plate comments, and functions that no `// FUNCTION:` annotation in `src/` covers (mostly compiler-generated unwind funclets and import thunks; they keep their name and extent, with no comment) |
 | `vftable_rows`, `vftables_unused`, `vftables_outside_image`, `vftables_bad_rows` | rows read from `config/classes.tsv`, zero-slot unused rows skipped, and rows outside the image or without a class name |

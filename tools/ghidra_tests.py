@@ -1114,6 +1114,14 @@ class SyntaxTests(unittest.TestCase):
                 pass
         self.assertEqual(bad, [])
 
+    def test_readme_documents_every_summary_counter_and_vftable_comment_format(self):
+        readme = (SCRIPT.parent / "README.md").read_text()
+        for counter in M.COUNTERS:
+            with self.subTest(counter=counter):
+                self.assertIn(f"`{counter}`", readme)
+        self.assertIn("`Onslaught decomp vftable: Class (+0xOFFSET, N slots); bases: ...`", readme)
+        self.assertNotIn("N slots; bases:", readme)
+
 
 if __name__ == "__main__":
     unittest.main()

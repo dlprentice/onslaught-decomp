@@ -77,6 +77,18 @@ def retail_owner(retail_addr: int, pinned: list[tuple[int, str]]) -> str:
     return f"boundary {before}|{after}"
 
 
+def retail_owners(retail_own: str) -> list[str]:
+    """Individual lower-case object names for a retail owner or 'boundary A|B' pair."""
+    if retail_own.startswith("boundary "):
+        return retail_own.split(" ", 1)[1].lower().split("|")
+    return [retail_own.lower()]
+
+
+def owner_uses(retail_own: str, users: set[str]) -> bool:
+    """Whether any retail owner object (either side for a 'boundary A|B' pair) references the constant."""
+    return any(o in users for o in retail_owners(retail_own))
+
+
 def classify(retail_own: str, our_own: str, users: set[str], rank: dict | None = None) -> str:
     """The mismatch's class: 'same' when the owners agree; 'emission' when our build of retail's owner uses the
     constant too; 'missing code' when it does not. A constant between two objects' items ('boundary A|B') belongs to
@@ -84,14 +96,14 @@ def classify(retail_own: str, our_own: str, users: set[str], rank: dict | None =
     ours agrees when it is any of those, and it is missing code when neither neighbour uses it."""
     if retail_own.lower() == our_own.lower():
         return "same"
-    owners = retail_own.split(" ", 1)[1].lower().split("|") if retail_own.startswith("boundary") else [retail_own.lower()]
+    owners = retail_owners(retail_own)
     if our_own.lower() in owners:
         return "same"
     if rank and len(owners) == 2 and all(o in rank for o in owners) and our_own.lower() in rank:
         lo, hi = sorted(rank[o] for o in owners)
         if lo < rank[our_own.lower()] < hi:
             return "same"
-    return "emission" if any(o in users for o in owners) else "missing code"
+    return "emission" if owner_uses(retail_own, users) else "missing code"
 
 
 def value_of(name: str) -> str:
@@ -108,6 +120,7 @@ def value_of(name: str) -> str:
 
 
 def run(linkdir: Path) -> dict:
+    decomp.require_inputs("SPECIMEN")
     R = PeImage(decomp.SPECIMEN, decomp.SPECIMEN_SHA256)
     exp = placemap.expected_by_object()
     ours_code = {(n, o.lower()): a for a, n, o, _i in placemap.code_symbols(linkdir / "BEA.map")}
@@ -139,7 +152,10 @@ def run(linkdir: Path) -> dict:
                     continue
                 if name in our_owner:
                     add = struct.unpack("<I", data[off:off + 4])[0]
-                    ra = struct.unpack("<I", R.read(r + off, 4))[0] - add
+                    raw = R.read(r + off, 4)
+                    if raw is None:
+                        continue
+                    ra = struct.unpack("<I", raw)[0] - add
                     if RDATA_LO <= ra < RDATA_HI:
                         pins[name][ra] += 1
                         sites[name][ra].add(f"{on}:{symbol}")
@@ -160,7 +176,7 @@ def run(linkdir: Path) -> dict:
         if cls != "same":
             rows.append({"constant": name, "value": value_of(name), "retail": f"{ra:08x}",
                          "ours": f"{our_addr.get(name, 0):08x}", "retail_owner": rown, "our_owner": oown,
-                         "retail_owner_uses_it": rown.lower() in users.get(name, set()), "class": cls,
+                         "retail_owner_uses_it": owner_uses(rown, users.get(name, set())), "class": cls,
                          "users": sorted(users.get(name, set()))})
     split = [{"constant": n, "value": value_of(n),
                "copies": {f"{a:08x}": sorted(v) for a, v in sorted(sites[n].items())}}

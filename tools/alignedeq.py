@@ -294,6 +294,7 @@ def main() -> None:
     ap.add_argument("--top", type=int, default=12)
     ap.add_argument("--breakdown", action="store_true", help="classify the unequal relocated words by what they point at")
     a = ap.parse_args()
+    decomp.require_inputs("SPECIMEN")
     expected = placemap.frozen_expected(a.expected) if a.expected else placemap.expected_by_object()
     relocs = function_relocs(a.build)
     sizes = {addr: f.size for addr, f in decomp.retail_functions().items()}

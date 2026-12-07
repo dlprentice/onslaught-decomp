@@ -212,6 +212,8 @@ def main() -> None:
     ap.add_argument("--top", type=int, default=40)
     ap.add_argument("--json", type=Path)
     a = ap.parse_args()
+    if not a.expected:
+        decomp.require_inputs("SPECIMEN")
     r = placement(a.linkdir.resolve(), frozen_expected(a.expected) if a.expected else expected_by_object())
     ev = r["events"]
     print(f"{r['pairs']} paired functions, {r['chain']} on the in-order chain, {len(r['misplaced'])} misplaced; "

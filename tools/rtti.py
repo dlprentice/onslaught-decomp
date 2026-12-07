@@ -11,6 +11,7 @@ table serves, the table's address and slot count, and the base classes in hierar
 """
 from __future__ import annotations
 
+import argparse
 import csv
 import struct
 import subprocess
@@ -18,14 +19,14 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import decomp  # noqa: E402
 from binfmt import PeImage  # noqa: E402
-from decomp import CONFIG, SPECIMEN, SPECIMEN_SHA256, retail_functions, undname  # noqa: E402
 
 
 def undecorate(names: list[str]) -> dict[str, str]:
     """.?AVCThing@@ -> CThing (through llvm-undname on a synthesized ??_7 vftable name)."""
     wanted = {n: "??_7" + n[4:] + "6B@" for n in names if n.startswith(".?A")}
-    text = undname(list(wanted.values()))
+    text = decomp.undname(list(wanted.values()))
     lines = text.split("\n")
     out = {}
     for n, m in wanted.items():
@@ -37,9 +38,13 @@ def undecorate(names: list[str]) -> dict[str, str]:
     return out
 
 
-def main() -> None:
-    image = PeImage(SPECIMEN, SPECIMEN_SHA256)
-    table = retail_functions()
+def main(argv=None) -> None:
+    ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
+    ap.add_argument("class_name", nargs="?", help="print one class's tables and slots instead of writing config/classes.tsv")
+    args = ap.parse_args(argv)
+    decomp.require_inputs("SPECIMEN")
+    image = PeImage(decomp.SPECIMEN, decomp.SPECIMEN_SHA256)
+    table = decomp.retail_functions()
     text_lo, text_hi = image.sections[0][1], image.sections[0][1] + image.sections[0][2]
     code = lambda v: v is not None and text_lo <= v < text_hi
 
@@ -83,8 +88,8 @@ def main() -> None:
         rows.append((cls, offset, vt, slots, bases))
     names = undecorate(sorted({r[0] for r in rows} | {b for r in rows for b, _ in r[4]}))
     rows.sort(key=lambda r: (names.get(r[0], r[0]), r[1]))
-    if len(sys.argv) > 1:
-        want = sys.argv[1]
+    if args.class_name:
+        want = args.class_name
         for cls, offset, vt, slots, bases in rows:
             if names.get(cls) != want:
                 continue
@@ -94,7 +99,7 @@ def main() -> None:
                 f = image.u32(vt + 4 * k)
                 print(f"   [{k:3d}] +{4 * k:#05x} {f:08x} {table[f].name if f in table else ''}")
         return
-    with (CONFIG / "classes.tsv").open("w") as out:
+    with (decomp.CONFIG / "classes.tsv").open("w") as out:
         out.write("class\tsubobjectOffset\tvftable\tslots\tbases\n")
         for cls, offset, vt, slots, bases in rows:
             out.write(f"{names.get(cls, cls)}\t{offset:#x}\t0x{vt:08x}\t{slots}\t"

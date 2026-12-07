@@ -137,6 +137,15 @@ class DataEvents(unittest.TestCase):
         self.assertEqual(res["first_datum_offset"], 0)
         self.assertEqual(res["chain_start_excess"], 32)
 
+    def test_main_requires_specimen_when_unset(self):
+        from unittest.mock import patch
+        with patch.object(alignedeq.decomp, "SPECIMEN", alignedeq.decomp.UNSET / "BEA_PRISTINE"), \
+                patch("sys.argv", ["alignedeq.py", "local-data/link"]):
+            with self.assertRaises(SystemExit) as stopped:
+                alignedeq.main()
+        self.assertIn("BEA_PRISTINE", str(stopped.exception))
+        self.assertNotIn("nonexistent-unset", str(stopped.exception))
+
 
 if __name__ == "__main__":
     unittest.main()

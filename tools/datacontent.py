@@ -9,8 +9,8 @@ own addend. Pinned symbols pin the symbols their own relocations reach in the sa
 symbol is compared with retail over its exact size from our COFF (to the next symbol in its section, or the section's
 end). A differing byte inside one of our relocated fields is a reference; the reference is right when the retail
 value is the target's retail address plus the same addend, the target being a matched function or a pinned symbol.
-Any other differing byte is content: a wrong initial value or string. Reads this checkout's build/*.obj, the link in
-DIR (default local-data/link) and the specimen at run time; writes only FILE.
+Any other differing byte is content: a wrong initial value or string. Reads this checkout's build/*.obj and the
+specimen at run time; writes only FILE.
 """
 from __future__ import annotations
 
@@ -23,7 +23,6 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import decomp  # noqa: E402
-import placemap  # noqa: E402
 from binfmt import PeImage, parse_coff  # noqa: E402
 from inventory import coff_extent  # noqa: E402
 
@@ -44,9 +43,9 @@ def classify(retail: bytes, ours: bytes, relocated: set[int]) -> tuple[int, int]
     return refs, content
 
 
-def run(linkdir: Path) -> dict:
+def run(linkdir: Path | None = None) -> dict:
+    decomp.require_inputs("SPECIMEN")
     R = PeImage(decomp.SPECIMEN, decomp.SPECIMEN_SHA256)
-    C = PeImage(linkdir / "BEA.exe")
     init_end = next(s[1] + s[4] for s in R.sections if s[0] == ".data")
     objects = {}
     for src in sorted(list((decomp.ROOT / "src").rglob("*.cpp")) + list((decomp.ROOT / "src").rglob("*.c"))):
@@ -61,7 +60,6 @@ def run(linkdir: Path) -> dict:
     for (n, _o), a in exp.items():
         fn_retail[n].add(a)
     coffs = {obj.name.lower(): parse_coff(obj) for obj in objects.values()}
-    ours_code = {(n, o.lower()): a for a, n, o, _i in placemap.code_symbols(linkdir / "BEA.map")}
     pins: dict = collections.defaultdict(collections.Counter)   # (symbol, object) -> Counter(retail address)
     where: dict = {}                                            # (symbol, object) -> (COFF, symbol)
     for on, c in coffs.items():
@@ -75,8 +73,11 @@ def run(linkdir: Path) -> dict:
                 if typ != 6 or s.section <= 0 or coff_extent(c, s) is None:
                     continue
                 add = struct.unpack("<I", data[off:off + 4])[0]
+                raw = R.read(r + off, 4)
+                if raw is None:
+                    continue
                 key = (s.name, on)
-                pins[key][struct.unpack("<I", R.read(r + off, 4))[0] - add] += 1
+                pins[key][struct.unpack("<I", raw)[0] - add] += 1
                 where[key] = (c, s)
     by_name = collections.defaultdict(list)
     for on, c in coffs.items():
@@ -100,10 +101,13 @@ def run(linkdir: Path) -> dict:
                 cands = [x for x in by_name.get(target.name, []) if x[2].storage == 2 or x[0] == key[1]]
                 if len(cands) != 1 or coff_extent(cands[0][1], cands[0][2]) is None:
                     continue
+                raw = R.read(ra + o, 4)
+                if raw is None:
+                    continue
                 k2 = (target.name, cands[0][0])
                 if k2 not in pins:
                     new += 1
-                pins[k2][struct.unpack("<I", R.read(ra + o, 4))[0] - add] += 1
+                pins[k2][struct.unpack("<I", raw)[0] - add] += 1
                 where[k2] = (cands[0][1], cands[0][2])
         if not new:
             break
@@ -122,6 +126,8 @@ def run(linkdir: Path) -> dict:
             continue
         ours = c.sections[s.section].data[s.value:s.value + size]
         retail = R.read(ra, size)
+        if retail is None:
+            continue
         stats["checked"] += 1
         stats["bytes"] += size
         if retail == ours:

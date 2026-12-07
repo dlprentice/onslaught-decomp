@@ -209,6 +209,7 @@ def compare_imports(retail: list, cand: list) -> dict:
 
 
 def write_expected(out: Path) -> None:
+    decomp.require_inputs("SPECIMEN")
     objects = {}
     for src in sorted(list((decomp.ROOT / "src").rglob("*.cpp")) + list((decomp.ROOT / "src").rglob("*.c"))):
         obj = decomp.BUILD / src.relative_to(decomp.ROOT / "src").with_suffix(".obj")
@@ -234,6 +235,7 @@ def main() -> None:
         return write_expected(a.write_expected)
     if a.candidate is None:
         ap.error("a candidate executable is required")
+    decomp.require_inputs("SPECIMEN")
     retail = PeImage(decomp.SPECIMEN, decomp.SPECIMEN_SHA256)
     cand = PeImage(a.candidate)
     hr, hc = header(retail), header(cand)

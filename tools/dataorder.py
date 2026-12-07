@@ -43,7 +43,9 @@ def read_map(path: Path) -> dict[str, tuple[int, str]]:
             obj = (m.group(7) or "").split(":")[-1].lower()
             rec = (int(m.group(4), 16), obj)
             out[m.group(3)] = rec
-            out[obj[:-4] + ":" + m.group(3)] = rec if obj.endswith(".obj") else rec
+            if obj:
+                stem = obj[:-4] if obj.endswith(".obj") else obj
+                out[stem + ":" + m.group(3)] = rec
     return out
 
 
@@ -79,9 +81,11 @@ def section_of(retail: int) -> str:
     return "other"
 
 
-def measure(rows, top: int = 0) -> dict:
+def measure(rows, top: int = 0, section: str | None = None) -> dict:
     out = {}
     for sec, _lo, _hi in SECTIONS:
+        if section is not None and sec != section:
+            continue
         r = [x for x in rows if section_of(x[3]) == sec]
         if not r:
             continue
@@ -138,16 +142,17 @@ def measure(rows, top: int = 0) -> dict:
     return out
 
 
-def main() -> None:
+def main(argv=None) -> None:
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("map", type=Path)
     ap.add_argument("expected", type=Path)
     ap.add_argument("--json", type=Path)
     ap.add_argument("--objects", type=int, default=0)
-    a = ap.parse_args()
+    ap.add_argument("--section", choices=[s[0] for s in SECTIONS], help="measure only one retail data section (default: all)")
+    a = ap.parse_args(argv)
     implied = json.loads(a.expected.read_text())["implied"]
     rows = rows_of(read_map(a.map), implied)
-    rep = measure(rows, a.objects)
+    rep = measure(rows, a.objects, a.section)
     for sec, r in rep.items():
         o, w, s = r["objects"], r["within"], r["spread"]
         print(f"{sec}: {r['symbols']} pinned symbols; exact {r['exact']}; in retail order {r['order']}; "

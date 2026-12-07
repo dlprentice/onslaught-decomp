@@ -1,7 +1,10 @@
 """Focused tests for tools/inventory.py's helpers. No link needed; the specimen check skips without the specimen."""
 import struct
+import tempfile
 import types
 import unittest
+from pathlib import Path
+from unittest.mock import patch
 
 from tools import decomp, inventory
 
@@ -146,6 +149,33 @@ class Aligned(unittest.TestCase):
         ours = fake_image([(".text", 0x401000, bytes(0x200)), (".rdata", 0x404000, w(0x4008, 0x4008, 0))])
         r = inventory.aligned_compare(retail, ours, [(0x404000, 0x404004)])[".rdata"]
         self.assertEqual(r["equal"], 12 - 1)                     # the first word is an RVA (rebased); the second is not
+
+
+class OwnersAndSanitization(unittest.TestCase):
+    def test_v3_bss_classes_map_to_specific_owners(self):
+        self.assertEqual(inventory.owner_of(".bss object size: retail larger")[0], "link data + missing objects")
+        self.assertEqual(inventory.owner_of(".bss object size: ours larger")[1],
+                         "source: our declared .bss size or extra symbols")
+        self.assertEqual(inventory.owner_of(".bss object order (span not comparable: next object differs)")[1],
+                         "source (link object order / .bss placement)")
+
+    def test_display_path_never_leaks_local_absolute_prefix(self):
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d) / "repo"
+            inner = root / "local-data/link"
+            outer = Path(d) / "other/my-link"
+            self.assertEqual(inventory.display_path(inner, root), "local-data/link")
+            self.assertEqual(inventory.display_path(root, root), ".")
+            self.assertEqual(inventory.display_path(outer, root), "my-link")
+            self.assertFalse(inventory.display_path(outer, root).startswith("/"))
+
+    def test_run_requires_specimen_when_unset(self):
+        with tempfile.TemporaryDirectory() as d, \
+                patch.object(inventory.decomp, "SPECIMEN", inventory.decomp.UNSET / "BEA_PRISTINE"):
+            with self.assertRaises(SystemExit) as stopped:
+                inventory.run(Path(d) / "link", Path(d) / "out")
+        self.assertIn("BEA_PRISTINE", str(stopped.exception))
+        self.assertNotIn("nonexistent-unset", str(stopped.exception))
 
 
 if __name__ == "__main__":

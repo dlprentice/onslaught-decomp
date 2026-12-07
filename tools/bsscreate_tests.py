@@ -3,10 +3,13 @@ header, pins the creation rules (definition order reversed; an extern-declared o
 a class static through an in-class accessor; function-local statics at first use; constant and plain-aggregate
 initializers in a second group) and checks that the prediction equals the compiled order. Skipped without the
 toolchain. One compile and one preprocessing pass."""
+import os
 import re
+import subprocess
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 from tools import bsscreate, decomp
 
@@ -70,6 +73,71 @@ class Targets(unittest.TestCase):
         self.assertEqual(bsscreate.parse_target("?SOUND@@3VCPCSoundManager@@A"), ("SOUND", "global", None, None))
         self.assertEqual(bsscreate.parse_target("_sShader"), ("sShader", "global", None, None))
         self.assertIsNone(bsscreate.parse_target("_$S46"))
+
+    def test_main_checks_toolchain_when_vc6_unset(self):
+        with patch.object(bsscreate.decomp, "VC6", bsscreate.decomp.UNSET / "BEA_VC6"):
+            with self.assertRaises(SystemExit) as stopped:
+                bsscreate.main(["--all"])
+        self.assertIn("BEA_VC6", str(stopped.exception))
+        self.assertNotIn("nonexistent-unset", str(stopped.exception))
+
+    def test_cl_materializes_derived_prefix_before_linking_src(self):
+        dmod = bsscreate.decomp
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d) / "workcopy"
+            src = root / "src/Foo.cpp"
+            src.parent.mkdir(parents=True)
+            src.write_text("int x;\n")
+            base = Path(d) / "wine"
+            (base / "drive_c/dev/ONSLAUGHT2").mkdir(parents=True)
+            (base / "system.reg").write_text("reg\n")
+            derived = base.with_name("wine-workcopy")
+            vc6, dx9, samples = Path(d) / "vc6", Path(d) / "dx9", Path(d) / "samples"
+            for p in (vc6, dx9, samples):
+                p.mkdir()
+            env = {k: v for k, v in os.environ.items() if k != "BEA_WINEPREFIX"}
+            seen = {}
+
+            def fake_run(args, **kwargs):
+                seen["args"] = args
+                return subprocess.CompletedProcess(args, 0)
+
+            with patch.dict(os.environ, env, clear=True), \
+                    patch.object(dmod, "ROOT", root), \
+                    patch.object(dmod, "BASE_PREFIX", base), \
+                    patch.object(dmod, "WINEPREFIX", str(derived)), \
+                    patch.object(dmod, "VC6", vc6), \
+                    patch.object(dmod, "DX9_INCLUDE", dx9), \
+                    patch.object(dmod, "DX9_SAMPLES_INCLUDE", samples), \
+                    patch.object(bsscreate.subprocess, "run", side_effect=fake_run):
+                bsscreate._cl(src, [], [])
+            self.assertEqual((derived / "system.reg").read_text(), "reg\n")
+            link = derived / "drive_c/dev/ONSLAUGHT2"
+            self.assertTrue(link.is_symlink())
+            self.assertEqual(link.resolve(), (root / "src").resolve())
+            self.assertEqual(seen["args"][-1], "C:\\dev\\ONSLAUGHT2\\Foo.cpp")
+
+    def test_cl_refuses_missing_explicit_wineprefix_without_creating_hollow_dir(self):
+        dmod = bsscreate.decomp
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d) / "workcopy"
+            src = root / "src/Foo.cpp"
+            src.parent.mkdir(parents=True)
+            src.write_text("int x;\n")
+            missing = Path(d) / "missing-prefix"
+            vc6, dx9, samples = Path(d) / "vc6", Path(d) / "dx9", Path(d) / "samples"
+            for p in (vc6, dx9, samples):
+                p.mkdir()
+            with patch.dict(os.environ, {"BEA_WINEPREFIX": str(missing)}), \
+                    patch.object(dmod, "ROOT", root), \
+                    patch.object(dmod, "WINEPREFIX", str(missing)), \
+                    patch.object(dmod, "VC6", vc6), \
+                    patch.object(dmod, "DX9_INCLUDE", dx9), \
+                    patch.object(dmod, "DX9_SAMPLES_INCLUDE", samples):
+                with self.assertRaises(SystemExit) as stopped:
+                    bsscreate._cl(src, [], [])
+            self.assertIn("wineboot -i", str(stopped.exception))
+            self.assertFalse(missing.exists())
 
 
 if __name__ == "__main__":

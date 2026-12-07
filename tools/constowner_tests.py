@@ -38,6 +38,19 @@ class Classify(unittest.TestCase):
         self.assertEqual(constowner.classify("boundary thunderheadguide.obj|tree.obj", "umtexture.obj",
                                              {"umtexture.obj"}, rank), "missing code")
 
+    def test_owner_uses_checks_boundary_components(self):
+        self.assertTrue(constowner.owner_uses("boundary a.obj|b.obj", {"b.obj", "c.obj"}))
+        self.assertTrue(constowner.owner_uses("boundary A.obj|B.obj", {"a.obj"}))
+        self.assertFalse(constowner.owner_uses("boundary a.obj|b.obj", {"c.obj"}))
+        self.assertTrue(constowner.owner_uses("MenuItem.obj", {"menuitem.obj"}))
+
+    def test_run_requires_specimen_when_unset(self):
+        with mock.patch.object(decomp, "SPECIMEN", decomp.UNSET / "BEA_PRISTINE"):
+            with self.assertRaises(SystemExit) as stopped:
+                constowner.run(Path("."))
+        self.assertIn("BEA_PRISTINE", str(stopped.exception))
+        self.assertNotIn("nonexistent-unset", str(stopped.exception))
+
 
 class Values(unittest.TestCase):
     def test_extended_names(self):

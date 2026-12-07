@@ -45,12 +45,13 @@ MATHS = {"ZERO_FVECTOR", "ID_FMATRIX", "ZERO_FVECTOR2", "ID_FMATRIX2"}
 def _cl(src: Path, flags: list[str], output: list[str]) -> subprocess.CompletedProcess:
     """Run CL on src as the build does. A source outside src/ (a test's probe) is named by its own path, with src/
     on the include path; a source in src/ by the path the retail build used (decomp.original_path)."""
+    decomp.require_inputs("VC6", "DX9_INCLUDE", "DX9_SAMPLES_INCLUDE")
     inside = (decomp.ROOT / "src") in src.resolve().parents
-    name = decomp.original_path(src) if inside else decomp.winpath(src)
     extra = [] if inside else [f"/I{decomp.winpath(decomp.ROOT / 'src')}"]
     with decomp.prefix_lock(), tempfile.TemporaryFile(mode="w+", errors="replace") as so, \
             tempfile.TemporaryFile(mode="w+", errors="replace") as se:
         paths = decomp.compiler_paths()
+        name = decomp.original_path(src) if inside else decomp.winpath(src)
         r = subprocess.run(["wine", paths["CL"], "/nologo", *output, *flags, *extra, name],
                            env=decomp.compiler_env(paths), stdout=so, stderr=se, cwd=src.parent)
         so.seek(0)
@@ -276,6 +277,7 @@ def main(argv=None) -> int:
     ap.add_argument("--build", type=Path, default=decomp.BUILD, help="the objects (default: build/)")
     ap.add_argument("--expected", type=Path, help="a tools/linkcmp.py --write-expected file: show retail's order")
     args = ap.parse_args(argv)
+    decomp.check_toolchain()
     cache = decomp.BUILD / "bsscreate"
     nopch = {n.lower() for n in decomp.no_pch()}
     implied = json.loads(args.expected.read_text())["implied"] if args.expected else None

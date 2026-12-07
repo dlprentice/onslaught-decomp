@@ -1,9 +1,15 @@
 """Focused tests for tools/link.py (input pins, object order, response file, unresolved parsing) and tools/linkcmp.py's
 import comparison. No linker, specimen or library needed."""
+import contextlib
+import os
+import stat
 import struct
+import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 from tools import link, linkcmp
 
@@ -57,6 +63,67 @@ class NativeCrt(unittest.TestCase):
                 self.assertEqual(dll.read_bytes(), b"native")
             finally:
                 link.NATIVE_CRT = saved
+
+    def test_link_prefix_honors_bea_wineprefix_when_base_is_omitted(self):
+        with tempfile.TemporaryDirectory() as d:
+            explicit = Path(d) / "user-wine"
+            (explicit / "drive_c/windows/syswow64").mkdir(parents=True)
+            (explicit / "drive_c/windows/syswow64/msvcrt.dll").write_bytes(b"builtin")
+            crt = Path(d) / "MSVCRT.DLL"
+            crt.write_bytes(b"native")
+            missing_base = Path(d) / "unused-base"
+            with patch.dict(os.environ, {"BEA_WINEPREFIX": str(explicit)}), \
+                    patch.object(link.decomp, "BASE_PREFIX", missing_base), \
+                    patch.object(link, "NATIVE_CRT", crt):
+                prefix = link.link_prefix()
+                self.assertEqual(prefix.name, "user-wine-link-msvcrt-" + link.sha256(crt)[:12])
+                self.assertEqual((prefix / "drive_c/windows/syswow64/msvcrt.dll").read_bytes(), b"native")
+
+    def test_compile_cpp_uses_compiler_paths_and_temp_files(self):
+        real_run = subprocess.run
+        with tempfile.TemporaryDirectory() as d:
+            cfg = Path(d) / "config"
+            cfg.mkdir()
+            (cfg / "flags.txt").write_text("/O2 /GX\n")
+            src = Path(d) / "a.cpp"
+            src.write_text("int x;\n")
+            obj = Path(d) / "a.obj"
+            fake_paths = {
+                "CL": "C:\\Program Files\\Microsoft Visual Studio\\VC98\\Bin\\CL.EXE",
+                "WINEPATH": "C:\\Program Files\\Microsoft Visual Studio\\VC98\\Bin",
+                "INCLUDE": "C:\\DXSDK\\Include;C:\\DXSDK\\Samples\\C++\\Common\\Include;C:\\Program Files\\Microsoft Visual Studio\\VC98\\Include",
+                "LIB": "C:\\Program Files\\Microsoft Visual Studio\\VC98\\Lib",
+            }
+            seen = {}
+
+            def fake_run(args, **kwargs):
+                seen["args"] = args
+                seen["kwargs"] = kwargs
+                self.assertTrue(stat.S_ISREG(os.fstat(kwargs["stdout"].fileno()).st_mode))
+                self.assertTrue(stat.S_ISREG(os.fstat(kwargs["stderr"].fileno()).st_mode))
+                self.assertNotIn("capture_output", kwargs)
+                self.assertNotIn("DISPLAY", kwargs["env"])
+                self.assertNotIn("WAYLAND_DISPLAY", kwargs["env"])
+                obj.write_bytes(b"\x4c\x01")
+                return real_run([sys.executable, "-c", "pass"], **kwargs)
+
+            with patch.object(link.decomp, "CONFIG", cfg), \
+                    patch.object(link.decomp, "prefix_lock", contextlib.nullcontext), \
+                    patch.object(link.decomp, "compiler_paths", return_value=fake_paths), \
+                    patch.object(link.subprocess, "run", side_effect=fake_run):
+                out = link.compile_cpp(src, obj, [])
+            self.assertEqual(out, obj)
+            self.assertEqual(seen["args"][1], fake_paths["CL"])
+            self.assertIn("Samples\\C++\\Common\\Include", seen["kwargs"]["env"]["INCLUDE"])
+
+    def test_link_stops_naming_bea_lab_when_unset(self):
+        with tempfile.TemporaryDirectory() as d:
+            with patch.object(link.decomp, "check_toolchain", return_value=None), \
+                    patch.object(link.decomp, "LAB", link.decomp.UNSET / "BEA_LAB"):
+                with self.assertRaises(SystemExit) as stopped:
+                    link.link(Path(d) / "build", Path(d) / "out")
+            self.assertIn("BEA_LAB", str(stopped.exception))
+            self.assertNotIn("nonexistent-unset", str(stopped.exception))
 
     def test_only_a_native_32_bit_msvcrt_load_counts(self):
         native = '0104:trace:loaddll:build_module Loaded L"C:\\\\windows\\\\system32\\\\MSVCRT.dll" at 78000000: native\n'

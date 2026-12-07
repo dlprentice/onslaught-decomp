@@ -1,7 +1,14 @@
 """Focused tests for tools/iatsim.py (no linker, no specimen): `python3 -m unittest tools.iatsim_tests`."""
+import contextlib
+import io
+import tempfile
 import unittest
+from pathlib import Path
+from unittest.mock import patch
 
 from tools import iatsim
+
+decomp = iatsim.decomp
 
 LOG = """\
       Found __IMPORT_DESCRIPTOR_B
@@ -53,6 +60,34 @@ class Qsort(unittest.TestCase):
         self.assertEqual([recs[i][0] for i in idx], sorted(r[0] for r in recs))
         # the permutation is fixed by the algorithm (pinned from tools/link.py's verified 249/249 ICF model: not stable)
         self.assertNotEqual(idx, sorted(range(30), key=lambda i: recs[i][0]))
+
+
+class RetailVerification(unittest.TestCase):
+    def test_actual_passes_sha256_to_peimage(self):
+        calls = []
+        with patch.object(iatsim.binfmt, "PeImage", side_effect=lambda p, s=None: calls.append((p, s)) or object()), \
+                patch.object(iatsim.linkcmp, "import_table", return_value=[]):
+            self.assertEqual(iatsim.actual(Path("BEA.exe"), "deadbeef"), [])
+        self.assertEqual(calls, [(Path("BEA.exe"), "deadbeef")])
+
+    def test_main_retail_requires_specimen_and_verifies_digest(self):
+        with patch.object(decomp, "SPECIMEN", decomp.UNSET / "BEA_PRISTINE"):
+            with self.assertRaises(SystemExit) as stopped:
+                iatsim.main(["--retail"])
+        self.assertIn("BEA_PRISTINE", str(stopped.exception))
+        self.assertNotIn("nonexistent-unset", str(stopped.exception))
+
+        calls = []
+        with tempfile.TemporaryDirectory() as d:
+            linkdir = Path(d)
+            (linkdir / "link.log").write_text(LOG)
+            specimen = linkdir / "retail.exe"
+            specimen.write_bytes(b"MZ")
+            with patch.object(decomp, "SPECIMEN", specimen), \
+                    patch.object(iatsim, "actual", side_effect=lambda p, s=None: calls.append((p, s)) or []), \
+                    contextlib.redirect_stdout(io.StringIO()):
+                iatsim.main([str(linkdir), "--retail"])
+        self.assertEqual(calls, [(linkdir / "BEA.exe", None), (specimen, decomp.SPECIMEN_SHA256)])
 
 
 if __name__ == "__main__":

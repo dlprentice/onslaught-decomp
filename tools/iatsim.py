@@ -124,9 +124,9 @@ def predict(records: list, discarded: set) -> list[tuple[str, str | None]]:
     return out
 
 
-def actual(path: Path) -> list[tuple[str, str | None, int]]:
+def actual(path: Path, sha256: str | None = None) -> list[tuple[str, str | None, int]]:
     """(dll, import name or None for a null slot, slot address) for every slot of the image's IAT, by address."""
-    img = binfmt.PeImage(path)
+    img = binfmt.PeImage(path, sha256)
     slots = {}
     for dll, ents in linkcmp.import_table(img):
         last = 0
@@ -159,12 +159,14 @@ def compare(pred: list, act: list, verbose: bool) -> int:
     return bad
 
 
-def main() -> None:
+def main(argv=None) -> None:
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("linkdir", nargs="?", type=Path, default=decomp.ROOT / "local-data/link")
     ap.add_argument("--retail", action="store_true", help="also compare the specimen's IAT with the prediction")
     ap.add_argument("-v", action="store_true")
-    a = ap.parse_args()
+    a = ap.parse_args(argv)
+    if a.retail:
+        decomp.require_inputs("SPECIMEN")
     records, discarded = pass1_records((a.linkdir / "link.log").read_text(errors="replace"))
     pred = predict(records, discarded)
     print(f"{len(records)} pass-1 records, {len(discarded)} discarded, {len(pred)} slots predicted")
@@ -175,7 +177,7 @@ def main() -> None:
     pblocks = [(d, sum(1 for dd, _n in pred if dd == d)) for d in dict.fromkeys(d for d, _n in pred)]
     print(f"ours: {'all DLLs equal' if not bad else f'{bad} DLLs differ'}; DLL blocks (order and slot counts) equal: {blocks == pblocks}")
     if a.retail:
-        ract = actual(decomp.SPECIMEN)
+        ract = actual(decomp.SPECIMEN, decomp.SPECIMEN_SHA256)
         print(f"retail: {len(ract)} slots")
         bad = compare(pred, ract, a.v)
         print(f"retail vs prediction: {bad} DLLs differ")

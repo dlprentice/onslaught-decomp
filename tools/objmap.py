@@ -13,6 +13,7 @@ its string-referencing functions, the count of those functions, and the end mark
 """
 from __future__ import annotations
 
+import argparse
 import bisect
 import csv
 import re
@@ -20,16 +21,42 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import decomp  # noqa: E402
 from binfmt import PeImage  # noqa: E402
-from decomp import CONFIG, GAME_END, SPECIMEN, SPECIMEN_SHA256, retail_functions  # noqa: E402
 
 PREFIX = b"C:\\dev\\ONSLAUGHT2\\"
 
 
-def main() -> None:
-    image = PeImage(SPECIMEN, SPECIMEN_SHA256)
-    table = retail_functions()
-    starts = sorted(a for a in table if a < GAME_END)
+def existing_notes(path: Path) -> tuple[bool, dict[str, str]]:
+    """Read an existing config/objects.tsv's optional `note` column (file -> note), if present."""
+    if not path.is_file():
+        return False, {}
+    with path.open(newline="") as f:
+        reader = csv.DictReader(f, delimiter="\t", quoting=csv.QUOTE_NONE)
+        if not reader.fieldnames or "note" not in reader.fieldnames:
+            return False, {}
+        return True, {r["file"]: (r.get("note") or "") for r in reader if r.get("file")}
+
+
+def write_objects_tsv(path: Path, rows: list[tuple[int, int, str, int, int | None]],
+                      has_note: bool = False, notes: dict[str, str] | None = None) -> None:
+    """Write config/objects.tsv, preserving the 6th `note` column when present."""
+    notes = notes or {}
+    with path.open("w", newline="\n") as out:
+        out.write("first\tlast\tfile\tfunctions\tnextInitializer" + ("\tnote\n" if has_note else "\n"))
+        for lo, hi, file_name, n, end in rows:
+            end_s = "" if end is None else f"0x{end:08x}"
+            suffix = f"\t{notes.get(file_name, '')}" if has_note else ""
+            out.write(f"0x{lo:08x}\t0x{hi:08x}\t{file_name}\t{n}\t{end_s}{suffix}\n")
+
+
+def main(argv=None) -> None:
+    ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
+    ap.parse_args(argv)
+    decomp.require_inputs("SPECIMEN")
+    image = PeImage(decomp.SPECIMEN, decomp.SPECIMEN_SHA256)
+    table = decomp.retail_functions()
+    starts = sorted(a for a in table if a < decomp.GAME_END)
 
     def owner(va: int) -> int | None:
         i = bisect.bisect_right(starts, va) - 1
@@ -54,7 +81,7 @@ def main() -> None:
                 users.setdefault(paths[target], set()).add(f)
     # the zero-vector initializers that close objects
     zero3 = re.compile(rb"\xc7\x05....\x00\x00\x00\x00\xc7\x05....\x00\x00\x00\x00\xc7\x05....\x00\x00\x00\x00\xc3", re.S)
-    ends = sorted(tbase + m.start() for m in zero3.finditer(text) if tbase + m.start() < GAME_END)
+    ends = sorted(tbase + m.start() for m in zero3.finditer(text) if tbase + m.start() < decomp.GAME_END)
     rows = []
     for path, fns in users.items():
         lo, hi = min(fns), max(fns)
@@ -62,10 +89,9 @@ def main() -> None:
         end = ends[k] if k < len(ends) else None
         rows.append((lo, hi, path, len(fns), end))
     rows.sort()
-    with (CONFIG / "objects.tsv").open("w") as out:
-        out.write("first\tlast\tfile\tfunctions\tnextInitializer\n")
-        for lo, hi, path, n, end in rows:
-            out.write(f"0x{lo:08x}\t0x{hi:08x}\t{path}\t{n}\t{'' if end is None else f'0x{end:08x}'}\n")
+    out_path = decomp.CONFIG / "objects.tsv"
+    has_note, notes = existing_notes(out_path)
+    write_objects_tsv(out_path, rows, has_note, notes)
     overlaps = [(a, b) for a, b in zip(rows, rows[1:]) if b[0] <= a[1]]
     print(f"{len(paths)} source-path strings, {len(rows)} files referenced from code, {len(ends)} initializer ends, "
           f"{len(overlaps)} overlapping spans")

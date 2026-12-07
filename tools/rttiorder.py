@@ -109,7 +109,13 @@ def code_bytes(obj: Path) -> dict[str, bytes]:
     return out
 
 
+def better_variant(cand_run: int, cand_ok: bool, best_run: int, best_ok: bool, base_run: int) -> bool:
+    """Whether a candidate improves on the baseline and beats the current best (accepted always beats unaccepted)."""
+    return cand_run > base_run and (cand_ok, cand_run) > (best_ok, best_run)
+
+
 def search(obj: Path, implied: dict, cap: int) -> dict:
+    decomp.check_toolchain()
     src = bsscreate.source_of(obj)
     if src is None:
         raise SystemExit(f"{obj}: no source")
@@ -147,12 +153,12 @@ def search(obj: Path, implied: dict, cap: int) -> dict:
         best = (base["run"], [], False)
         for decls in (classes[::-1], classes):
             run, ok = score(decls)
-            if (run, ok) > (best[0], best[2]):
+            if better_variant(run, ok, best[0], best[2], base["run"]):
                 best = (run, decls, ok)
-            if run == base["n"]:
+            if ok and run == base["n"]:
                 break
-        current = best[1] if best[0] > base["run"] else []
-        while best[0] < base["n"] and tries < cap:
+        current = best[1] if best[2] and best[0] > base["run"] else []
+        while not (best[2] and best[0] == base["n"]) and tries < cap:
             step = None
             for c in classes:
                 if c in current:
@@ -162,9 +168,10 @@ def search(obj: Path, implied: dict, cap: int) -> dict:
                         break
                     d = current[:pos] + [c] + current[pos:]
                     run, ok = score(d)
-                    if step is None or run > step[0]:
+                    if better_variant(run, ok, best[0], best[2], base["run"]) and (
+                            step is None or (ok, run) > (step[2], step[0])):
                         step = (run, d, ok)
-            if not step or step[0] <= best[0]:
+            if not step:
                 break
             best, current = step, step[1]
     return {"object": obj.name, "n": base["n"], "before": base["run"], "after": best[0], "decls": best[1],
@@ -182,6 +189,8 @@ def main(argv=None) -> int:
     f.add_argument("--expected", type=Path, required=True)
     f.add_argument("--cap", type=int, default=30)
     args = ap.parse_args(argv)
+    if args.cmd == "search":
+        decomp.check_toolchain()
     implied = json.loads(args.expected.read_text())["implied"]
     if args.cmd == "survey":
         rows = {}

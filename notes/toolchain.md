@@ -1,7 +1,7 @@
 # Toolchain and flags
 
 Status: reference
-Last updated: 2026-11-21
+Last updated: 2026-12-06
 Summary: The compiler, flags and inputs the retail build used, and how each was established.
 
 - Compiler: Visual C++ 6.0 SP5 Professional, the retail build exactly: CL 12.00.8804 driving C1 12.00.8867,
@@ -26,9 +26,9 @@ Summary: The compiler, flags and inputs the retail build used, and how each was 
   retail-derived ones (import libraries made from the game's DLLs) stay in the folder named by `BEA_LAB` ([README, Settings](../README.md#settings)).
   `config/link-sources.sha256` pins third-party sources the link compiles; it lists none at present,
   because NVIDIA's NvTriStrip links as its prebuilt library (`config/link-inputs.sha256`). `linklib/`
-  also holds the link's provisional, link-only pieces, labelled as such: definitions whose owner or layout is open,
-  and weak-external aliases for second names the source still uses. They let the linked executable run and are
-  never part of the score.
+  also holds the link's provisional, link-only pieces, labelled as such: definitions whose owner or layout is open
+  (`linklib/provisional.cpp`), and an optional weak-external alias table (`linklib/aliases.tsv`, currently empty: 0
+  aliases). They let the linked executable run and are never part of the score.
   `config/link-library-order.txt` lists the library members in retail's `.text` order, each found in retail by its
   code with the relocation fields wildcarded: a first LIBCMT block from `0055d6a0`, NvTriStrip and its STL code from
   `0056eb50`, d3dx9, DxErr9, then the LIBCMT members only D3DX and DxErr9 need, from `005d04ec`. `tools/link.py`

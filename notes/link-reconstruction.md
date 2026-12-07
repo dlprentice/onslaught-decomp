@@ -11,7 +11,11 @@ commit, so rerun the tools instead of quoting numbers from here.
 
 ## State of the executable
 
-Measured 2026-10-16 (UTC) on the full working tree, which also holds the 33 functions of the four DirectX SDK sample files this tree leaves out: all 5,482 game functions match in both columns, before and applied (the table below; this tree matches 5,449, the public figure). The 5,482 figure is this 2026-10-16 result on the full working tree, which is not published here, and cannot be reproduced from this repository. "Before" is main; Regenerate with `python tools/decomp.py check`, `python tools/link.py --no-compare`, `python tools/alignedeq.py LINKDIR --data-events`.
+Measured 2026-10-16 (UTC) on the full working tree, which also holds the 33 functions of the four DirectX SDK sample
+files this tree leaves out: all 5,482 game functions match in both columns, before and applied (the table below; this tree matches 5,449, the public figure). The 5,482 figure is this 2026-10-16 result on the full working tree, which is not published here, and cannot be reproduced from this repository. "Before" is the baseline tree before the
+end-stage concessions; "applied" is the same tree with the end-stage concessions applied (2026-10-16: the
+`.bss` placeholders and import stand-in). Regenerate with
+`python3 tools/decomp.py check`, `python3 tools/link.py --no-compare`, `python3 tools/alignedeq.py LINKDIR --data-events`.
 
 | | before | applied |
 |---|---|---|
@@ -377,7 +381,7 @@ Each is labelled where it lives and removed when its question closes.
   would put their commons ahead of PauseMenu's. `pausecommons.c` therefore links after the members. Leaving the
   common-defining members to library search instead moves their code (`.text` equal in place 222,265 to 113,021) and
   was rejected.
-- **`linklib/provisional.cpp` and `linklib/aliases.tsv`**: link-only definitions (`SYSTEM` at `00896ca4`, `gNoMeshPartOptimise`, `CWeapon::GetReadiness`, `gLinkBss_provisional[1608]`). `linklib/aliases.tsv` (and `port/aliases.tsv`) is now empty (0 aliases): all five former weak aliases (`GAME_RENDER_MODE`, `RenderMeshPart0054b800`, and `CXBOXAsyncCache::{Busy,GrabMutex,ReleaseMutex}`) now spell their real definitions directly in `src/`. Never part of the score.
+- **`linklib/provisional.cpp` and `linklib/aliases.tsv`**: link-only definitions (`SYSTEM` at `00896ca4`, `gNoMeshPartOptimise`, `CWeapon::GetReadiness`, `gLinkBss_provisional[1608]`). `linklib/aliases.tsv` is now empty (0 aliases): all five former weak aliases (`GAME_RENDER_MODE`, `RenderMeshPart0054b800`, and `CXBOXAsyncCache::{Busy,GrabMutex,ReleaseMutex}`) now spell their real definitions directly in `src/`. Never part of the score.
   Its two initializer funclets (`_$E10`, 32 bytes, and `_$E13`, 208 bytes, 240 bytes in all, linked after the last CRT member)
   belong to `SYSTEM`'s real defining object (the missing-objects question); they and the three-versus-two thunk are what
   remains of the library region's excess over retail's after the thunks above (304 = 240 + 6 + padding + the library members'
@@ -400,8 +404,9 @@ Each is labelled where it lives and removed when its question closes.
     Re-measured (2026-10-16): with plain `inline` new/delete and no switches, all 5,482 functions of the full working tree (the 2026-10-16 full-tree figure, not reproducible here)
     still match, but the survivors are the first definers again (delete `activereader.obj` `004010c0`, new `actor.obj`
     `004010d0`); the fold work does not change it, so the switches and the six non-PCH objects stay.
-- **PENDING, not committed: unreferenced `.bss` placeholders.** See the candidate list below. They are applied last,
-  after the `.bss` order and size work, so they fill only what is left.
+- **Unreferenced `.bss` placeholders.** `gLinkBss_provisional[1608]` is applied in `linklib/provisional.cpp:30-32`
+  (a 1,608-byte end-stage layout concession sized from `tools/alignedeq.py --data-events`). See the candidate list below
+  for remaining `.bss` order and size items; any further placeholders are applied last so they fill only what is left.
 
 ## Link concessions (candidate)
 

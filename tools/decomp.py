@@ -46,6 +46,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from binfmt import (REL_DIR32, REL_DIR32NB, REL_REL32, REL_WIDTH, SYM_EXTERNAL, SYM_STATIC, Coff, PeImage,  # noqa: E402
                     parse_coff)
 
+_BINFMT_PEIMAGE = PeImage
+
 ROOT = Path(__file__).resolve().parents[1]
 CONFIG = ROOT / "config"
 BUILD = ROOT / "build"
@@ -115,11 +117,13 @@ DX9_SAMPLES_INCLUDE = setting("BEA_DX9_SAMPLES_INCLUDE", "DX9_SAMPLES_INCLUDE")
 # The variable each input is read from, for require_inputs()' messages.
 INPUT_VARS = {"BEA_PRISTINE": "SPECIMEN", "BEA_VC6": "VC6", "BEA_DX9_INCLUDE": "DX9_INCLUDE",
               "BEA_DX9_SAMPLES_INCLUDE": "DX9_SAMPLES_INCLUDE"}
+EXTRA_INPUT_VARS = {"BEA_LAB": "LAB"}
 
 
 def require_inputs(*names: str) -> None:
     """Stop with the variable's name when an input location is unset or missing (all of them by default)."""
-    for var, attr in INPUT_VARS.items():
+    table = {**INPUT_VARS, **EXTRA_INPUT_VARS} if names else INPUT_VARS
+    for var, attr in table.items():
         if names and attr not in names:
             continue
         path = globals()[attr]
@@ -193,7 +197,7 @@ def check_toolchain() -> None:
         raise SystemExit(f"{DX9_SAMPLES_INCLUDE}: differs from the pinned DirectX 9 SDK sample framework headers")
 
 
-def checkout_prefix() -> Path:
+def checkout_prefix(create: bool = False) -> Path:
     """The Wine prefix this checkout compiles in: BEA_WINEPREFIX when set. Otherwise a clone (a .git folder) uses the
     base prefix, and any other copy of the tree (a Git worktree, an unpacked export) its own copy of the base prefix, made
     on first use, so several copies can compile at the same time."""
@@ -202,13 +206,34 @@ def checkout_prefix() -> Path:
     if (ROOT / ".git").is_dir():
         return BASE_PREFIX
     prefix = BASE_PREFIX.with_name(f"{BASE_PREFIX.name}-{ROOT.name}")
-    if not prefix.exists() and BASE_PREFIX.exists():
-        staging = prefix.with_name(prefix.name + ".partial")
-        shutil.rmtree(staging, ignore_errors=True)
-        shutil.copytree(BASE_PREFIX, staging, symlinks=True,
-                        ignore=shutil.ignore_patterns(".onslaught-decomp.lock", "ONSLAUGHT2"))
-        staging.rename(prefix)
+    if create:
+        ensure_prefix(prefix, BASE_PREFIX)
     return prefix
+
+
+def ensure_prefix(prefix: Path | None = None, base: Path | None = None) -> Path:
+    """Materialize a derived checkout Wine prefix from BASE once, locked and atomic."""
+    target = Path(WINEPREFIX) if prefix is None else Path(prefix)
+    source = BASE_PREFIX if base is None else Path(base)
+    if target.exists() or target == source or not source.exists():
+        return target
+    target.parent.mkdir(parents=True, exist_ok=True)
+    lock_path = target.with_name(f".{target.name}.init.lock")
+    with open(lock_path, "w") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        try:
+            if not target.exists():
+                tmp_dir = Path(tempfile.mkdtemp(prefix=f".{target.name}.partial-", dir=target.parent))
+                try:
+                    staging = tmp_dir / target.name
+                    shutil.copytree(source, staging, symlinks=True,
+                                    ignore=shutil.ignore_patterns(".onslaught-decomp.lock", "ONSLAUGHT2"))
+                    staging.rename(target)
+                finally:
+                    shutil.rmtree(tmp_dir, ignore_errors=True)
+        finally:
+            fcntl.flock(lock, fcntl.LOCK_UN)
+    return target
 
 
 WINEPREFIX = str(checkout_prefix())
@@ -269,6 +294,13 @@ def compiler_env(paths: dict[str, str]) -> dict[str, str]:
 def prefix_lock():
     """A prefix's C:\\dev\\ONSLAUGHT2 link names one src/ at a time (BEA_WINEPREFIX can point checkouts at the
     same prefix): hold this lock from pointing the link at our src/ until the compiler has finished."""
+    prefix = Path(WINEPREFIX)
+    if not prefix.exists() and not os.environ.get("BEA_WINEPREFIX") and \
+            prefix == BASE_PREFIX.with_name(f"{BASE_PREFIX.name}-{ROOT.name}"):
+        ensure_prefix(prefix, BASE_PREFIX)
+    if not prefix.exists():
+        raise SystemExit(f"Wine prefix {prefix} does not exist: create it with `WINEPREFIX={prefix} wineboot -i` "
+                         "(see the README)")
     with open(Path(WINEPREFIX) / ".onslaught-decomp.lock", "w") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
         try:
@@ -640,6 +672,8 @@ class FunctionResult:
 
 class Checker:
     def __init__(self) -> None:
+        if PeImage is _BINFMT_PEIMAGE:
+            require_inputs("SPECIMEN")
         self.image = PeImage(SPECIMEN, SPECIMEN_SHA256)
         self.retail = retail_functions()
         self.discovered: dict[str, set[int]] = {}      # proven library entries plus matched-code implications
@@ -929,12 +963,16 @@ def check_vtables(coffs: dict, names: dict[str, str], placed: dict[str, int], ch
     """
     retail = retail_vtables()
     tables = sorted(retail.items())
+    classes_path = CONFIG / "classes.tsv"
+    if not classes_path.exists() and not retail:
+        return []
     bases_of: dict[str, dict[str, int]] = {}
-    with (CONFIG / "classes.tsv").open() as f:
-        for r in csv.DictReader(f, delimiter="\t"):
-            for b in filter(None, r["bases"].split(";")):
-                name, _, off = b.rpartition("@")
-                bases_of.setdefault(r["class"], {})[name] = int(off, 16)
+    if classes_path.exists():
+        with classes_path.open() as f:
+            for r in csv.DictReader(f, delimiter="\t"):
+                for b in filter(None, r["bases"].split(";")):
+                    name, _, off = b.rpartition("@")
+                    bases_of.setdefault(r["class"], {})[name] = int(off, 16)
     pending = []
     for src, coff in coffs.items():
         for sym in coff.symbols.values():
@@ -1092,12 +1130,22 @@ def disassemble(data: bytes, va: int) -> list[str]:
     with tempfile.NamedTemporaryFile(dir=BUILD, prefix="disassembly-", suffix=".bin") as tmp:
         tmp.write(data)
         tmp.flush()
-        text = subprocess.run(["objdump", "-D", "-b", "binary", "-m", "i386", "-M", "intel", "--no-show-raw-insn",
-                               f"--adjust-vma=0x{va:x}", tmp.name], capture_output=True, text=True).stdout
+        try:
+            text = subprocess.run(["objdump", "-D", "-b", "binary", "-m", "i386", "-M", "intel", "--no-show-raw-insn",
+                                   f"--adjust-vma=0x{va:x}", tmp.name], capture_output=True, text=True).stdout
+        except FileNotFoundError:
+            raise SystemExit("objdump not found: install GNU binutils (objdump) and put it on PATH") from None
     return [l.strip() for l in text.splitlines() if re.match(r"^\s*[0-9a-f]+:", l)]
 
 
-def main() -> None:
+def parse_address(text: str) -> int:
+    try:
+        return int(text, 16)
+    except ValueError:
+        raise SystemExit(f"{text!r}: expected a hexadecimal address (for example 0x004a2a20)") from None
+
+
+def main(argv=None) -> None:
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     sub = ap.add_subparsers(dest="cmd", required=True)
     sub.add_parser("build")
@@ -1110,12 +1158,18 @@ def main() -> None:
     d.add_argument("files", nargs="*", type=Path, help="sources to build (default: the one annotating ADDRESS)")
     r = sub.add_parser("dis")
     r.add_argument("address")
-    args = ap.parse_args()
+    args = ap.parse_args(argv)
     if args.cmd == "dis":
+        require_inputs("SPECIMEN")
+        va = parse_address(args.address)
         image, table = PeImage(SPECIMEN, SPECIMEN_SHA256), retail_functions()
-        va = int(args.address, 16)
+        if va not in table:
+            raise SystemExit(f"0x{va:08x}: not in the retail function table (config/functions.tsv)")
+        code = image.read(va, table[va].size)
+        if code is None:
+            raise SystemExit(f"0x{va:08x}: unreadable in the retail specimen")
         names = {f"{a:08x}": f.name for a, f in table.items()}
-        for line in disassemble(image.read(va, table[va].size), va):
+        for line in disassemble(code, va):
             target = re.search(r"\b0x([0-9a-f]{6,8})\b", line)
             hint = names.get(target.group(1).zfill(8)) if target else None
             slot = image.imports.get(int(target.group(1), 16)) if target else None
@@ -1124,8 +1178,11 @@ def main() -> None:
     files = [p.resolve() for p in getattr(args, "files", [])]
     if not files and args.cmd == "diff":
         # Build only the file that annotates the address: seconds, not the whole tree.
-        tag = f"function: 0x{int(args.address, 16):08x}"
+        want = parse_address(args.address)
+        tag = f"function: 0x{want:08x}"
         files = [s for s in sources() if tag in s.read_text(errors="replace").lower()]
+        if not files and not any(a.address == want for a in annotations()):
+            raise SystemExit(f"0x{want:08x}: no // FUNCTION: 0x{want:08x} annotation in src/")
     files = files or sources()
     objects = build(files, concessions=True)
     if args.cmd == "build":
@@ -1133,14 +1190,25 @@ def main() -> None:
     results, checker = check(objects)
     retail = checker.retail
     if args.cmd == "diff":
-        want = int(args.address, 16)
-        r = next(r for r in results if r.address == want)
-        src = next(s for s in objects if str(s.relative_to(ROOT)) == r.source)
+        want = parse_address(args.address)
+        r = next((r for r in results if r.address == want), None)
+        if r is None:
+            raise SystemExit(f"0x{want:08x}: no annotated function at that address in the compiled sources")
+        if r.status == "unplaced":
+            raise SystemExit(f"0x{want:08x}: annotation in {r.source} is unplaced ({'; '.join(r.notes)})")
+        src = next((s for s in objects if str(s.relative_to(ROOT)) == r.source), None)
+        if src is None:
+            raise SystemExit(f"0x{want:08x}: compiled object for {r.source} not found")
         coff = parse_coff(objects[src])
-        secnum = next(n for n, sym in function_sections(coff) if sym == r.symbol)
+        secnum = next((n for n, sym in function_sections(coff) if sym == r.symbol), None)
+        if secnum is None:
+            raise SystemExit(f"0x{want:08x}: symbol {r.symbol} not found in {objects[src].name}")
+        retail_bytes = checker.image.read(want, r.size)
+        if retail_bytes is None:
+            raise SystemExit(f"0x{want:08x}: unreadable in the retail specimen")
         ours = disassemble(coff.sections[secnum].data, want)
-        theirs = disassemble(checker.image.read(want, r.size), want)
-        width = max(len(l) for l in ours) + 2
+        theirs = disassemble(retail_bytes, want)
+        width = max((len(l) for l in ours), default=0) + 2
         for k in range(max(len(ours), len(theirs))):
             a = ours[k] if k < len(ours) else ""
             b = theirs[k] if k < len(theirs) else ""

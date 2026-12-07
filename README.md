@@ -46,7 +46,7 @@ in [docs/check/](docs/check/).
 | `linklib/` | the link's provisional, link-only definitions, labelled as such (`linklib/aliases.tsv` is empty: 0 link aliases); never part of the score |
 | `config/` | the compiler flags, the SHA-256 pins of every input but the executable (its pin is in `tools/decomp.py`), the function table, the link order ([config/README.md](config/README.md)) |
 | `tools/` | the matching check, the linker and link comparison, the whole-executable inventory and data tools ([tools/README.md](tools/README.md)) |
-| `tools/ghidra/` | a Ghidra script that names the functions of this tree's function table in your own copy of the executable ([tools/ghidra/README.md](tools/ghidra/README.md)) |
+| `tools/ghidra/` | a Ghidra script that names the functions of this tree's function table and labels the active virtual tables of `config/classes.tsv` in your own copy of the executable ([tools/ghidra/README.md](tools/ghidra/README.md)) |
 | `notes/` | the matching knowledge: the toolchain, compiler behaviour, techniques, divergences from Stuart's source and the link ([notes/README.md](notes/README.md)) |
 | `docs/SCORE.md` | the score block (the summary and the matched functions), rewritten by `tools/decomp.py score`; the list of functions this tree leaves out sits outside that block |
 | `docs/check/` | the check this tree's score comes from: a summary of its log and its matched-symbol table ([docs/check/README.md](docs/check/README.md)) |
@@ -165,6 +165,7 @@ the variables the tools read:
 | `BEA_TMP` | optional, for `tools/icfsim.py`: where it keeps its scratch files (default the system's temporary folder) |
 | `BEA_MAIN` | optional, for `tools/equiv.py`: the checkout whose `build/matched.tsv` it reads for symbol evidence (default this one) |
 | `BEA_NAME_TABLE` | optional, for `tools/equiv.py`: an address/name table for callees no source annotates (default `config/functions.tsv`) |
+| `BEA_DECOMP_DIR` | optional, for `tools/ghidra/ApplyOnslaughtNames.py`: this clone's root or its `config/` folder when no path argument is given ([tools/ghidra/README.md](tools/ghidra/README.md)) |
 
 `tools/decomp.py` also imports an optional `site_paths.py` beside it, which this tree does not have and Git ignores: a
 Python file you may add whose attributes stand in for unset variables (`PRISTINE`, `VC6`, `DX9_INCLUDE`,

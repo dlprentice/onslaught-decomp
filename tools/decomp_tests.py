@@ -561,7 +561,8 @@ class CompilerDiagnostics(unittest.TestCase):
             src = Path(temp) / "probe.cpp"
             obj = Path(temp) / "probe.obj"
             obj.write_bytes(b"stale object")
-            with patch.object(decomp, "prefix_lock", contextlib.nullcontext), \
+            with patch.object(decomp, "WINEPREFIX", str(Path(temp) / "wine")), \
+                    patch.object(decomp, "prefix_lock", contextlib.nullcontext), \
                     patch.object(decomp, "original_path", return_value="probe.cpp"), \
                     patch.object(decomp.subprocess, "run", side_effect=replacement):
                 result = decomp.compile_source(src, obj, ["/O2"])
@@ -709,3 +710,86 @@ class TriageCallDiagnostics(unittest.TestCase):
         theirs = collections.Counter({0x401010: 1, 0x401020: 1})
         self.assertEqual(triage.call_differences(mine, theirs, {}),
                          {0x401010: -1, 0x401020: 1})
+
+
+class LazyWinePrefix(unittest.TestCase):
+    def test_checkout_prefix_does_not_copy_base_until_materialized(self):
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d) / "workcopy"
+            root.mkdir()
+            base = Path(d) / "wine"
+            (base / "drive_c/dev/ONSLAUGHT2").mkdir(parents=True)
+            (base / "system.reg").write_text("reg\n")
+            env = {k: v for k, v in os.environ.items() if k != "BEA_WINEPREFIX"}
+            with patch.dict(os.environ, env, clear=True), \
+                    patch.object(decomp, "ROOT", root), \
+                    patch.object(decomp, "BASE_PREFIX", base):
+                derived = decomp.checkout_prefix()
+                self.assertEqual(derived, base.with_name("wine-workcopy"))
+                self.assertFalse(derived.exists(), "path lookup must not copy the base prefix")
+                with patch.object(decomp, "WINEPREFIX", str(derived)):
+                    with decomp.prefix_lock():
+                        self.assertTrue(derived.is_dir())
+                        self.assertEqual((derived / "system.reg").read_text(), "reg\n")
+                        self.assertFalse((derived / "drive_c/dev/ONSLAUGHT2").exists())
+
+    def test_prefix_lock_refuses_missing_explicit_wineprefix(self):
+        with tempfile.TemporaryDirectory() as d:
+            missing = Path(d) / "missing-prefix"
+            with patch.dict(os.environ, {"BEA_WINEPREFIX": str(missing)}), \
+                    patch.object(decomp, "WINEPREFIX", str(missing)):
+                with self.assertRaises(SystemExit) as stopped:
+                    with decomp.prefix_lock():
+                        pass
+            self.assertIn("wineboot -i", str(stopped.exception))
+            self.assertFalse(missing.exists())
+
+
+class GuardAndErrorPaths(unittest.TestCase):
+    def test_missing_objdump_stops_with_its_name(self):
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            with patch.object(decomp, "BUILD", root), \
+                    patch.object(decomp.subprocess, "run", side_effect=FileNotFoundError("objdump")):
+                with self.assertRaises(SystemExit) as stopped:
+                    decomp.disassemble(b"\xc3", 0x401000)
+            self.assertIn("objdump", str(stopped.exception))
+            self.assertEqual(list(root.iterdir()), [])
+
+    def test_check_vtables_handles_missing_classes_tsv(self):
+        with tempfile.TemporaryDirectory() as d:
+            cfg = Path(d)
+            checker = SimpleNamespace(discovered={}, witness={}, implied_by={})
+            with patch.object(decomp, "CONFIG", cfg):
+                self.assertEqual(decomp.check_vtables({}, {}, {}, checker), [])
+
+    def test_dis_requires_specimen_and_reports_unknown_address_cleanly(self):
+        with patch.object(decomp, "SPECIMEN", decomp.UNSET / "BEA_PRISTINE"):
+            with self.assertRaises(SystemExit) as stopped:
+                decomp.main(["dis", "0x00401000"])
+        self.assertIn("BEA_PRISTINE", str(stopped.exception))
+        self.assertNotIn("nonexistent-unset", str(stopped.exception))
+
+        with tempfile.TemporaryDirectory() as d:
+            fake = Path(d) / "BEA.exe"
+            fake.write_bytes(b"MZ")
+            with patch.object(decomp, "SPECIMEN", fake), \
+                    patch.object(decomp, "PeImage", return_value=SimpleNamespace(read=lambda va, n: b"\xc3", imports={})), \
+                    patch.object(decomp, "retail_functions", return_value={}):
+                with self.assertRaises(SystemExit) as stopped:
+                    decomp.main(["dis", "0x00dead00"])
+            self.assertIn("0x00dead00", str(stopped.exception))
+
+    def test_diff_reports_unknown_address_cleanly(self):
+        with patch.object(decomp, "sources", return_value=[]), \
+                patch.object(decomp, "annotations", return_value=[]):
+            with self.assertRaises(SystemExit) as stopped:
+                decomp.main(["diff", "0x00dead00"])
+        self.assertIn("0x00dead00", str(stopped.exception))
+
+    def test_require_inputs_supports_lab_without_breaking_default_check(self):
+        with patch.object(decomp, "LAB", decomp.UNSET / "BEA_LAB"):
+            with self.assertRaises(SystemExit) as stopped:
+                decomp.require_inputs("LAB")
+        self.assertIn("BEA_LAB", str(stopped.exception))
+        self.assertNotIn("nonexistent-unset", str(stopped.exception))

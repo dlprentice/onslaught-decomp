@@ -14,7 +14,7 @@ When retaining evidence for a documentation-only export, record its originating 
 score, matched table and summary remain unchanged. The records below describe the measured run, not an implied new
 run for every prose edit:
 
-- **Origin**: measured by a full `python3 tools/decomp.py score` run from this export.
+- **Origin**: retained unchanged from public commit `06c0b83d6274aa4d53f331691de17ce725498ff3` (compared source, configuration, tooling and input pins checked unchanged; this export does not claim a new score run).
 - [check-summary.txt](check-summary.txt): the log reduced to what can be published: the score line, how many function
   symbols matched (the log has one line per annotated function symbol: `match` or the kind of difference, its address,
   name and source; symbols the linker folded share an address), the virtual-table results (one line per table in the log),

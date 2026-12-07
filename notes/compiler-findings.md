@@ -1,8 +1,12 @@
 # Findings that shape the source
 
 Status: reference
-Last updated: 2026-12-06
+Last updated: 2026-12-07
 Summary: What the compiler, linker and retail evidence showed about the source's form, by finding.
+
+> **Historical matching log:** All 5,449 public game functions (5,482 in the full working tree) now match at 100% from C++ source with 0 object-byte concessions and 0 link aliases.
+> The dated entries below were written chronologically during the 2026 decompilation work, so phrases like "still fails", "unmatched", or "no function match" describe the state when each entry was logged.
+> For the current 100% matching score and verification record, see [docs/SCORE.md](../docs/SCORE.md) and [docs/check/](../docs/check/).
 
 Scores quoted in the entries below (5,470 of 5,482, say) are the scores as of each entry; the current score is on [docs/SCORE.md](../docs/SCORE.md). Entries that carry a date give month and day in 2026.
 

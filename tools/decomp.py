@@ -1116,7 +1116,7 @@ def write_readme(s: dict, results: list[FunctionResult], retail: dict[int, Retai
              f"{s.get('importThunks', 0):,} import thunks (the linker's `jmp [IAT]` stubs for DLL calls, each verified "
              f"against the import table) are library code and not counted.\n\n"
              "### Matched functions\n\n" + "\n".join(rows) + "\n")
-    # The score block lives in README.md here; a tree with docs/SCORE.md (the public export) keeps it there instead.
+    # Prefer docs/SCORE.md when present; fall back to README.md.
     readme = ROOT / "docs/SCORE.md" if (ROOT / "docs/SCORE.md").exists() else ROOT / "README.md"
     text = readme.read_text()
     begin, end = "<!-- score:begin -->\n", "<!-- score:end -->"

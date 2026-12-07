@@ -1,7 +1,7 @@
 # onslaught-decomp
 
 Status: active
-Last updated: 2026-11-21 (0 build concessions, 0 link aliases, Code of Conduct)
+Last updated: 2026-12-07
 Summary: a byte-matching decompilation of *Battle Engine Aquila*'s PC game code, the tools that judge the match, and
 the knowledge behind it; bring your own game and compiler.
 
@@ -28,13 +28,12 @@ in [docs/check/](docs/check/).
 - [onslaught-ce](https://github.com/dlprentice/onslaught-ce): Onslaught CE, the native Linux and Windows port, built
   from Stuart Gillam's GPL source, this decompilation and a platform layer; download it here (bring your own copy of the
   game).
-- [onslaught-godot](https://github.com/dlprentice/onslaught-godot): the Godot rebuild of the game (a proof of concept,
-  not yet a playable release).
+- [onslaught-godot](https://github.com/dlprentice/onslaught-godot): Godot 4.8 C# rebuild of the game (currently paused
+  and frozen while Onslaught CE settles).
 - [onslaught-preservation](https://github.com/dlprentice/onslaught-preservation): documentation of the game's
   formats, saves, mechanics, levels and engine.
-- [Onslaught-Career-Editor](https://github.com/dlprentice/Onslaught-Career-Editor): the companion app for careers,
-  saves, settings and lore (its player capabilities are moving into Onslaught CE, and the separate app is being phased
-  out after verified replacement).
+- [onslaught-toolkit](https://github.com/dlprentice/onslaught-toolkit): offline Python format decoders, content
+  catalogue, world mod staging and lore datasets.
 - [stuart73/Onslaught](https://github.com/stuart73/Onslaught): Stuart Gillam's GPL release of the game's source,
   which `src/` starts from.
 

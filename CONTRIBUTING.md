@@ -1,7 +1,7 @@
 # Contributing
 
 Status: active
-Last updated: 2026-11-21 (Code of Conduct link; 0 build concessions)
+Last updated: 2026-12-07
 Summary: where each kind of work goes, what a first contribution needs and runs, how a pull request on this generated repository is taken in, how to report a problem, the rules for `src/`, and the licence of contributions.
 
 Thank you for your interest. Please read this before opening an issue or a pull request.
@@ -10,17 +10,17 @@ Everyone taking part follows the [Code of Conduct](CODE_OF_CONDUCT.md).
 
 ## Where to contribute
 
-The project is several public repositories, and each kind of work has one home. The
-[contributing guide in Onslaught-Career-Editor](https://github.com/dlprentice/Onslaught-Career-Editor/blob/main/CONTRIBUTING.md)
+The project spans several public repositories, and each kind of work has one home. The
+[contributing guide in onslaught-ce](https://github.com/dlprentice/onslaught-ce/blob/main/CONTRIBUTING.md)
 is the canonical map; this is the short version.
 
 | Your work is about | It goes to |
 | --- | --- |
 | The byte-matching decompilation: functions, tools, matching notes | This repository, onslaught-decomp. It is generated: open issues and pull requests here as usual (see [How a pull request is taken in](#how-a-pull-request-is-taken-in)). Matching work needs your own copy of the game plus the compiler and SDK inputs [Reproducing the match](README.md#reproducing-the-match) names. |
-| Playing Onslaught CE: its bugs, Linux and Windows issues, the launcher and updates (Internet multiplayer is planned, not in this version yet) | [onslaught-ce](https://github.com/dlprentice/onslaught-ce). Also generated, with the same route. The port's platform layer (`port/`) lives there. |
-| The Godot rebuild | [onslaught-godot](https://github.com/dlprentice/onslaught-godot), edited directly. |
-| How the game works: file formats, saves, mechanics, levels, engine | [onslaught-preservation](https://github.com/dlprentice/onslaught-preservation), edited directly. It uses this repository's function names. |
-| The Companion (saves, backups, settings, lore, music), and the program's goals and plan (`GOAL.md`, `PROGRAM.md`) | [Onslaught-Career-Editor](https://github.com/dlprentice/Onslaught-Career-Editor). Its old `rebuild/` folder now points directly to `onslaught-godot`, and documentation lives in `onslaught-preservation`. The Companion's player-facing features are moving into Onslaught CE, so new feature work belongs in CE. |
+| Playing Onslaught CE: its bugs, Linux and Windows issues, the native port (`port/`), launcher, updater, and mod loader | [onslaught-ce](https://github.com/dlprentice/onslaught-ce). Also generated, with the same route. |
+| How the game works: file formats, saves, mechanics, levels, engine, and history | [onslaught-preservation](https://github.com/dlprentice/onslaught-preservation), edited directly. It uses this repository's function names. |
+| Offline Python format decoders, content catalogue, world mod staging, and lore datasets | [onslaught-toolkit](https://github.com/dlprentice/onslaught-toolkit), edited directly (see its [GOAL.md](https://github.com/dlprentice/onslaught-toolkit/blob/main/docs/GOAL.md) and [PROGRAM.md](https://github.com/dlprentice/onslaught-toolkit/blob/main/docs/PROGRAM.md)). |
+| The Godot 4.8 C# rebuild | [onslaught-godot](https://github.com/dlprentice/onslaught-godot) (**paused / frozen for later** while Onslaught CE settles). |
 
 The Onslaught and AYAResourceExtractor forks on the same account are kept as pinned references, not contribution
 targets. Security reports follow [SECURITY.md](SECURITY.md). [REUSE.toml](REUSE.toml) says which licence

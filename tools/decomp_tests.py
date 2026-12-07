@@ -153,7 +153,7 @@ class ObjectPatches(unittest.TestCase):
             obj, src = Path(d) / "a.obj", Path(d) / "a.cpp"
             patch_ = decomp.ObjectPatch("a.cpp", "_f", 2, bytes.fromhex("c64401ff00"), bytes.fromhex("c64408ff00"), "test")
             self.write_object(obj, bytes.fromhex("9090c64401ff00c3"))
-            with contextlib.redirect_stdout(open(os.devnull, "w")):
+            with open(os.devnull, "w") as devnull, contextlib.redirect_stdout(devnull):
                 self.assertEqual(decomp.apply_object_patches(src, obj, [patch_]), 1)
             self.assertIn(bytes.fromhex("9090c64408ff00c3"), obj.read_bytes())
             # applying it again finds the patched bytes, not the expected ones: the build stops
@@ -344,6 +344,20 @@ class FoldedBodyReports(unittest.TestCase):
             self.assertEqual(text.count("| `00505d00` |"), 1)
             self.assertIn("src/Camera.cpp", text)
             self.assertNotIn("waypoint_alias", text)
+            self.assertTrue(text.endswith("<!-- score:end -->\nafter\n"))
+
+    def test_score_prefers_docs_score_md_over_readme(self):
+        with tempfile.TemporaryDirectory(prefix="onslaught-decomp-test-") as temp:
+            root = Path(temp)
+            (root / "README.md").write_text("# Front door without score markers\n")
+            score_md = root / "docs/SCORE.md"
+            score_md.parent.mkdir(parents=True)
+            score_md.write_text("before\n<!-- score:begin -->\nold\n<!-- score:end -->\nafter\n")
+            with patch.object(decomp, "ROOT", root):
+                decomp.write_readme(decomp.score(self.results, self.retail), self.results, self.retail)
+            self.assertEqual((root / "README.md").read_text(), "# Front door without score markers\n")
+            text = score_md.read_text()
+            self.assertEqual(text.count("| `00505d00` |"), 1)
             self.assertTrue(text.endswith("<!-- score:end -->\nafter\n"))
 
 
@@ -668,11 +682,17 @@ class ImportThunks(unittest.TestCase):
         self.assertEqual(decomp.score([], table)["gameFunctions"], 5)
 
 
-@unittest.skipUnless((Path(__file__).resolve().parent / "scans/triage.py").exists(),
-                     "tools/scans/ (the research scanners) is not in this tree")
+_TRIAGE_PATH = Path(__file__).resolve().parent / "matching-archive/scans/triage.py"
+
+
+@unittest.skipUnless(_TRIAGE_PATH.exists(),
+                     "tools/matching-archive/scans/ (the research scanners) is not in this tree")
 class TriageCallDiagnostics(unittest.TestCase):
     def test_decoding_excludes_embedded_e8_but_keeps_unnamed_call(self):
-        from tools.scans import triage
+        import importlib.util
+        spec = importlib.util.spec_from_file_location("triage", _TRIAGE_PATH)
+        triage = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(triage)
         # MOV immediate contains an E8 byte; actual CALL goes to an unknown target.
         data = bytes.fromhex('b8 e8 00 00 00 e8 00 00 00 00 ff d0 c3')
         direct, indirect, targets, unresolved = triage.call_inventory(data, 0x401000)

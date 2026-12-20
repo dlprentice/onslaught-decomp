@@ -1,7 +1,7 @@
 # onslaught-decomp
 
 Status: active
-Last updated: 2026-12-07
+Last updated: 2026-12-14
 Summary: a byte-matching decompilation of *Battle Engine Aquila*'s PC game code, the tools that judge the match, and
 the knowledge behind it; bring your own game and compiler.
 
@@ -11,13 +11,14 @@ from Stuart Gillam's GPL release of the game's source ([stuart73/Onslaught](http
 and has been reconstructed, function by function. The check compares objects compiled by Microsoft Visual C++ 6.0 SP5 against the
 retail executable, with the exclusions described below.
 
-**From this tree, purely from C++ source with zero object-byte concessions, the check matches
-5,449 of the retail game's 5,482 functions** (1,359,136 of 1,367,287 bytes), and
-every function this tree annotates matches (`config/object-patches.tsv` has 0 rows; `linklib/aliases.tsv` has 0
-aliases). All 5,482 of 5,482 retail game functions match in the full working tree including the 33 functions defined in
-four files of Microsoft's DirectX SDK sample code that this tree leaves out (see "What is left out");
-[docs/SCORE.md](docs/SCORE.md) lists those 33 under "Not in this tree". The record of the check that measured this is
-in [docs/check/](docs/check/).
+**The published check matched 5,449 of 5,482 retail game function addresses (99.40%)** covering 1,359,136 of
+1,367,287 bytes. The [check record](docs/check/README.md) identifies the run and lists its matched symbols.
+Several symbols can share one address. The run used zero object-byte patches. `linklib/aliases.tsv` is empty.
+
+The [full working tree comparison on 2026-10-16](notes/link-reconstruction.md) matched all 5,482. It included
+[four omitted DirectX sample files](#what-is-left-out) that define the 33 functions listed under "Not in this tree"
+in [docs/SCORE.md](docs/SCORE.md). The public check compares compiled functions. It excludes unwind funclets and
+cannot establish that a linked executable or gameplay matches retail.
 
 **Questions, feedback, or discussion?** Start a thread in
 [Discussions on onslaught-ce](https://github.com/dlprentice/onslaught-ce/discussions) or open an issue here (see
@@ -28,8 +29,7 @@ in [docs/check/](docs/check/).
 - [onslaught-ce](https://github.com/dlprentice/onslaught-ce): Onslaught CE, the native Linux and Windows port, built
   from Stuart Gillam's GPL source, this decompilation and a platform layer; download it here (bring your own copy of the
   game).
-- [onslaught-godot](https://github.com/dlprentice/onslaught-godot): Godot 4.8 C# rebuild of the game (currently paused
-  and frozen while Onslaught CE settles).
+- [onslaught-godot](https://github.com/dlprentice/onslaught-godot) hosts the C# rebuild of the game in Godot.
 - [onslaught-preservation](https://github.com/dlprentice/onslaught-preservation): documentation of the game's
   formats, saves, mechanics, levels and engine.
 - [onslaught-toolkit](https://github.com/dlprentice/onslaught-toolkit): offline Python format decoders, content
@@ -122,9 +122,9 @@ You need, all from your own copies:
   single-digest manifest `config/vc6-include.sha256`.
 - **The DirectX 9.0 SDK** (`dx9sdk.exe`, SHA-256 `3825dec8…`): its `Include/` folder (`config/dx9sdk-include.sha256`)
   and its sample framework's `Samples/C++/Common/Include/` (`config/dx9samples-include.sha256`).
-- **Wine** able to run 32-bit programs, **Python 3** (the unit tests ran on 3.14; older versions are untested),
-  **`llvm-undname`** from the LLVM package (the check and the score demangle names with it), and GNU binutils' `objdump`
-  (for `diff` and `dis`). `tools/equiv.py` also needs Unicorn (`pip install -r requirements.txt`).
+- **Wine** able to run 32-bit programs, **Python 3** (the unit suite was run on 3.14) and **`llvm-undname`** from
+  LLVM to demangle names. For `diff`, `dis` and `tools/equiv.py`, install GNU binutils' `objdump` as well.
+  `tools/equiv.py` also needs Unicorn (`python3 -m pip install -r requirements.txt`).
 
 ### The compiler's paths
 
@@ -146,9 +146,9 @@ changing them makes a new one.
 
 ### Settings
 
-The tools read every input location from an environment variable and have no built-in path for any of them: an unset
-input stops a command with the variable's name. The only default location is the Wine prefix's (below). These are all
-the variables the tools read:
+Run the commands from the repository root. Use absolute paths for the compiler, SDK, game and Wine prefix.
+Set `BEA_GAME` if the executable is separate from the game data. A relative game folder is resolved from the
+directory where you start the command.
 
 | Variable | What it names |
 | --- | --- |
@@ -162,8 +162,8 @@ the variables the tools read:
 | `BEA_VC6_AT`, `BEA_DXSDK_AT` | optional: the Windows paths the compiler and the SDK are linked at (defaults above); `-` runs the compiler from your folders' own location through Wine's `Z:` drive, which makes the code depend on where they are |
 | `BEA_LAB` | only for `tools/link.py`: the folder of the link's further inputs (the paths `config/link-inputs.sha256` marks `lab` are relative to it). The check does not read it |
 | `BEA_TMP` | optional, for `tools/icfsim.py`: where it keeps its scratch files (default the system's temporary folder) |
-| `BEA_MAIN` | optional, for `tools/equiv.py`: the checkout whose `build/matched.tsv` it reads for symbol evidence (default this one) |
-| `BEA_NAME_TABLE` | optional, for `tools/equiv.py`: an address/name table for callees no source annotates (default `config/functions.tsv`) |
+| `BEA_MAIN` | Optional checkout for `tools/equiv.py`. It reads `build/discovered.json` and `build/matched.tsv` if present, using this checkout by default. |
+| `BEA_NAME_TABLE` | Optional address/name TSV for `tools/equiv.py` to look up unresolved callees. The default uses `config/functions.tsv` with `config/function-corrections.tsv` applied. |
 | `BEA_DECOMP_DIR` | optional, for `tools/ghidra/ApplyOnslaughtNames.py`: this clone's root or its `config/` folder when no path argument is given ([tools/ghidra/README.md](tools/ghidra/README.md)) |
 
 `tools/decomp.py` also imports an optional `site_paths.py` beside it, which this tree does not have and Git ignores: a
@@ -171,7 +171,7 @@ Python file you may add whose attributes stand in for unset variables (`PRISTINE
 `DX9_SAMPLES_INCLUDE`, `LAB`, `WINE_BASE`, `NAME_TABLE`, `VC6_AT`, `DXSDK_AT`). While that file exists, `VC6_AT` and
 `DXSDK_AT` default to `-` unless it sets them, which moves the compile off the paths the match is measured at.
 
-Then:
+Replace the example paths with your own. This example assumes the game folder contains `BEA.exe`.
 
 ```sh
 export BEA_PRISTINE=/path/to/BEA.exe BEA_VC6=/path/to/vc6 \
@@ -179,17 +179,28 @@ export BEA_PRISTINE=/path/to/BEA.exe BEA_VC6=/path/to/vc6 \
 export BEA_WINEPREFIX="$HOME/.cache/onslaught-decomp/wine"
 WINEPREFIX="$BEA_WINEPREFIX" wineboot -i          # once: create the prefix (64-bit Wine with 32-bit support works)
 python3 tools/decomp.py check                     # compile every source with VC6 and compare it with retail
-python3 tools/decomp.py check src/Hud.cpp -v      # one file, every function's result
+python3 tools/decomp.py check src/Hud.cpp -v      # preliminary comparison of one translation unit
 python3 tools/decomp.py diff 0x004a2a20           # side-by-side disassembly of one function against retail
-python3 tools/decomp.py score                     # full check; rewrites docs/SCORE.md and build/matched.tsv
 ```
 
-Every input is checked against its pin before anything compiles; a changed or missing file stops the tools with the
-file's name. The tools write under this checkout's ignored `build/`, `src/data/` and `local-data/` folders, in the Wine
-prefix (including the links above) and in the temporary folder. Four commands change a tracked file, and each says so in
-its docstring: `decomp.py score` rewrites `docs/SCORE.md`, `objmap.py` rewrites `config/objects.tsv`, `rtti.py` rewrites
-`config/classes.tsv`, and `witness_scan.py` edits one file under `src/` while it runs and restores it afterwards. Run
-`git status` after them.
+For headers or shared declarations, run `check` without file arguments. Passing a header does not select the source
+files that include it. When several translation units emit the same function, the checker uses the copy that matches
+best. A one-file check can miss that copy.
+
+An exit status of zero means every checked function, virtual table, import thunk and symbol placement verified cleanly
+(and on a full run without file arguments, that every required retail game function outside `config/public-exclusions.json`
+matched). Both `check` and `score` exit non-zero when any mismatch, missing function, virtual-table failure, failed import
+thunk or placement conflict occurs; pass `--allow-mismatch` only for diagnostic sweeps. The score counts each
+retail address once, so still inspect folded aliases in `build/matched.tsv` when investigating regressions.
+
+**To reproduce the published score**, save any previous results first. `python3 tools/decomp.py score` runs the full
+comparison and rewrites tracked `docs/SCORE.md` plus `build/matched.tsv` and `build/discovered.json`. Compare the
+matched rows by address and symbol against the [check record](docs/check/README.md). Leave generated results out
+of pull requests.
+
+The build checks its pinned inputs before compiling. A header mismatch can name the whole include folder.
+See [tools/README.md](tools/README.md) for commands that write tracked files and how to run a witness check
+without editing the source.
 
 ## Contributing
 

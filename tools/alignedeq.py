@@ -33,10 +33,9 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import decomp  # noqa: E402
 import linkcmp  # noqa: E402
 import placemap  # noqa: E402
-from binfmt import PeImage, parse_coff  # noqa: E402
+from binfmt import PeImage, REL_WIDTH, parse_coff  # noqa: E402
 
 REL32 = 0x14            # IMAGE_REL_I386_REL32
-OPERAND = 4             # every relocation here patches a dword
 
 
 def masked_equal(ours: bytes, retail: bytes, relocs: list[tuple[int, int]]) -> tuple[int, int, int, int]:
@@ -47,23 +46,26 @@ def masked_equal(ours: bytes, retail: bytes, relocs: list[tuple[int, int]]) -> t
     equal = [i < short and ours[i] == retail[i] for i in range(n)]
     rel32, every = list(equal), list(equal)
     for off, typ in relocs:
-        for i in range(off, min(off + OPERAND, short)):
+        width = REL_WIDTH.get(typ, 0)
+        if not width:
+            continue
+        for i in range(off, min(off + width, short)):
             every[i] = True
             if typ == REL32:
                 rel32[i] = True
     return n, sum(equal), sum(rel32), sum(every)
 
 
-def function_relocs(build: Path, objects: dict[str, Path] | None = None) -> dict[tuple[str, str], list[tuple[int, int]]]:
-    """(symbol, lower case object file name) -> [(function-relative offset, type)] for every function the objects under build/
-    define. A COMDAT code section holds one function; a plain .text section holds many, so its relocations are split at the
-    function symbols' offsets (a function runs to the next function symbol or the section's end)."""
-    out = {}
+def function_relocs_and_extents(build: Path) -> tuple[dict[tuple[str, str], list[tuple[int, int]]], dict[tuple[str, str], int]]:
+    """Return (relocs, extents) keyed by (symbol, lower case object file name) for every function under build/.
+    extents holds each function's exact COFF byte span (including COMDAT tail switch tables/padding)."""
+    relocs_out: dict[tuple[str, str], list[tuple[int, int]]] = {}
+    extents_out: dict[tuple[str, str], int] = {}
     for obj in sorted(build.rglob("*.obj")):
         try:
             coff = parse_coff(obj)
-        except (ValueError, OSError):
-            continue
+        except (ValueError, OSError) as exc:
+            raise SystemExit(f"{obj}: unreadable COFF object: {exc}") from None
         for secnum, sec in coff.sections.items():
             if not sec.code:
                 continue
@@ -72,12 +74,22 @@ def function_relocs(build: Path, objects: dict[str, Path] | None = None) -> dict
                             and (s.type & 0x30) == 0x20})
             for k, (start, name) in enumerate(funcs):
                 end = funcs[k + 1][0] if k + 1 < len(funcs) else len(sec.data)
-                out[(name, obj.name.lower())] = [(off - start, typ) for off, _sym, typ in sec.relocs if start <= off < end]
-    return out
+                key = (name, obj.name.lower())
+                relocs_out[key] = [(off - start, typ) for off, _sym, typ in sec.relocs if start <= off < end]
+                extents_out[key] = end - start
+    return relocs_out, extents_out
+
+
+def function_relocs(build: Path, objects: dict[str, Path] | None = None) -> dict[tuple[str, str], list[tuple[int, int]]]:
+    """(symbol, lower case object file name) -> [(function-relative offset, type)] for every function the objects under build/
+    define. A COMDAT code section holds one function; a plain .text section holds many, so its relocations are split at the
+    function symbols' offsets (a function runs to the next function symbol or the section's end)."""
+    return function_relocs_and_extents(build)[0]
 
 
 def compare(linkdir: Path, expected: dict, relocs: dict, retail_image, our_image, retail_sizes: dict[int, int], visit=None) -> dict:
     ours = placemap.code_symbols(linkdir / "BEA.map")
+    by_name = placemap.unique_addresses(expected)
     count: dict[tuple[str, str], int] = {}
     for _a, n, o, _i in ours:
         count[(n, o)] = count.get((n, o), 0) + 1
@@ -90,22 +102,34 @@ def compare(linkdir: Path, expected: dict, relocs: dict, retail_image, our_image
         at_address.setdefault(a, []).append((n, o.lower()))
     seen, totals = set(), [0, 0, 0, 0]
     pairs = 0
+    skipped_internal = 0
+    skipped_unpaired = 0
+    skipped_folded = 0
     per_object: dict[str, list[int]] = {}
     for addr, name, obj, _inline in ours:
-        if (name, obj) in seen or name.startswith(("_$", ".")):
+        if (name, obj) in seen:
             continue
         seen.add((name, obj))
-        r = placemap.lookup(expected, name, obj)
+        if name.startswith(("_$", ".")):
+            skipped_internal += 1
+            continue
+        r = placemap.lookup(expected, name, obj, by_name)
         size = retail_sizes.get(r) if r is not None else None
-        if r is None or not size or names_at.get(r, 0) != 1:
+        if r is None or not size:
+            skipped_unpaired += 1
+            continue
+        if names_at.get(r, 0) != 1:
+            skipped_folded += 1
             continue
         a = our_image.read(addr, size)
         b = retail_image.read(r, size)
-        mine = relocs.get((name, obj.lower()))
+        owner_key = (name, obj.lower())
+        mine = relocs.get(owner_key)
         if mine is None:
-            mine = next((relocs[k] for k in at_address[addr] if k in relocs), [])
+            owner_key = next((k for k in at_address[addr] if k in relocs), (name, obj.lower()))
+            mine = relocs.get(owner_key, [])
         if visit:
-            visit(obj, addr, a, b, mine, r)
+            visit(obj, addr, a, b, mine, r, owner_key)
         n, e, e32, ea = masked_equal(a, b, mine)
         pairs += 1
         for k, v in enumerate((n, e, e32, ea)):
@@ -116,6 +140,8 @@ def compare(linkdir: Path, expected: dict, relocs: dict, retail_image, our_image
     n = totals[0] or 1
     return {"functions": pairs, "bytes": totals[0], "raw": totals[1], "rel32": totals[2], "all": totals[3],
             "raw_pct": 100 * totals[1] / n, "rel32_pct": 100 * totals[2] / n, "all_pct": 100 * totals[3] / n,
+            "excluded": {"compiler_internal": skipped_internal, "unpaired_or_library": skipped_unpaired,
+                         "folded_aliases": skipped_folded},
             "objects": {o: v for o, v in sorted(per_object.items())}}
 
 
@@ -153,6 +179,15 @@ class TargetKinds:
                 return name
         return "outside"
 
+    def next_start(self, addr: int) -> int:
+        k = bisect.bisect_right(self.starts, addr)
+        if k < len(self.starts):
+            return self.starts[k]
+        for _name, va, vsize, _off, _rs in self.sections:
+            if va <= addr < va + vsize:
+                return va + vsize
+        return addr
+
     def kind(self, addr: int, caller: str) -> str:
         """Text targets: same object / other game object / thunk (import) / library; data targets: the section."""
         region = self.region(addr)
@@ -167,32 +202,267 @@ class TargetKinds:
         return "other game object" if obj in self.game else "library"
 
 
-def breakdown(linkdir: Path, expected: dict, relocs: dict, retail_image, our_image, sizes: dict[int, int], game_objects: set[str]) -> dict:
-    """Unequal relocated words of the paired functions, by relocation type and what our word's target is.
-    rel32 words differ when the displacement differs; dir32 words (absolute addresses) when the address differs."""
+def _eh_stub_sig(image, va: int, expected_handler: set[int] | None = None,
+                 handler_prologue: bytes | None = None,
+                 handler_range: tuple[int, int] | None = None,
+                 text_range: tuple[int, int] | None = None) -> tuple | None:
+    """If VA is a VC6 EH handler stub (`mov eax, FuncInfo; jmp ___CxxFrameHandler`), validate the jump target,
+    FuncInfo magic, UnwindMap states/in-image action pointers, and TryBlockMap shapes, and return a structural signature."""
+    code = image.read(va, 10)
+    if code is None or len(code) < 10 or code[0] != 0xB8 or code[5] != 0xE9:
+        return None
+    jmp_target = (va + 10 + int.from_bytes(code[6:10], "little", signed=True)) & 0xFFFFFFFF
+    if expected_handler is not None:
+        if jmp_target not in expected_handler:
+            return None
+    if handler_range is not None and not (handler_range[0] <= jmp_target < handler_range[1]):
+        return None
+    if handler_prologue is not None:
+        got = image.read(jmp_target, len(handler_prologue))
+        if got != handler_prologue:
+            return None
+    fi = int.from_bytes(code[1:5], "little")
+    raw = image.read(fi, 28)
+    if raw is None or len(raw) < 28:
+        return None
+    magic = int.from_bytes(raw[0:4], "little")
+    if magic != 0x19930520:
+        return None
+    max_state = int.from_bytes(raw[4:8], "little")
+    p_unwind = int.from_bytes(raw[8:12], "little")
+    n_try = int.from_bytes(raw[12:16], "little")
+    p_try = int.from_bytes(raw[16:20], "little")
+    n_ip = int.from_bytes(raw[20:24], "little")
+    if max_state > 1024 or n_try > 256:
+        return None
+    unwind_shape = []
+    if max_state > 0:
+        ub = image.read(p_unwind, 8 * max_state)
+        if ub is None or len(ub) < 8 * max_state:
+            return None
+        for k in range(max_state):
+            to_state = int.from_bytes(ub[8 * k:8 * k + 4], "little", signed=True)
+            action = int.from_bytes(ub[8 * k + 4:8 * k + 8], "little")
+            if action != 0:
+                if text_range is not None and not (text_range[0] <= action < text_range[1]):
+                    return None
+                if image.read(action, 1) is None:
+                    return None
+            unwind_shape.append((to_state, action != 0))
+    try_shape = []
+    if n_try > 0:
+        tb = image.read(p_try, 20 * n_try)
+        if tb is None or len(tb) < 20 * n_try:
+            return None
+        for k in range(n_try):
+            t_lo = int.from_bytes(tb[20 * k:20 * k + 4], "little", signed=True)
+            t_hi = int.from_bytes(tb[20 * k + 4:20 * k + 8], "little", signed=True)
+            c_hi = int.from_bytes(tb[20 * k + 8:20 * k + 12], "little", signed=True)
+            n_catches = int.from_bytes(tb[20 * k + 12:20 * k + 16], "little")
+            try_shape.append((t_lo, t_hi, c_hi, n_catches))
+    return (max_state, n_try, n_ip, tuple(unwind_shape), tuple(try_shape))
+
+
+def _import_thunk_target(image, va: int) -> tuple[str, str] | None:
+    """If VA is a `jmp dword ptr [IAT]` import thunk, return (dll_lower, name_or_ordinal)."""
+    code = image.read(va, 6)
+    if code is None or len(code) < 6 or code[:2] != b"\xff\x25":
+        return None
+    slot = getattr(image, "imports", {}).get(int.from_bytes(code[2:6], "little"))
+    if not slot or "!" not in slot:
+        return None
+    dll, imp = slot.split("!", 1)
+    return (dll.lower(), imp)
+
+
+def _lookup_implied(target: int, kinds: TargetKinds, implied: dict[str, int],
+                    implied_ci: dict[str, int]) -> tuple[int | None, bool]:
+    """Resolve the uniquely implied retail address for the symbol(s) at `target` in our map.
+    Prefers object-local (`stem:sym`) over global (`sym`) and rejects contradictions between them
+    or across multiple map aliases at `target`. Returns `(addr_or_none, contradicted)`."""
+    found: set[int] = set()
+    for sym, obj in kinds.names.get(target, ()):
+        stem = Path(obj).stem
+        local_key = f"{stem}:{sym}"
+        local_addr = implied.get(local_key)
+        if local_addr is None:
+            local_addr = implied_ci.get(local_key.lower())
+        global_addr = implied.get(sym)
+        if local_addr is not None:
+            if global_addr is not None and global_addr != local_addr:
+                return None, True
+            found.add(local_addr)
+        elif global_addr is not None:
+            found.add(global_addr)
+    if len(found) > 1:
+        return None, True
+    if len(found) == 1:
+        return next(iter(found)), False
+    return None, False
+
+
+def _classify_text_target(addr: int, retail_addr: int, fn_span: int, target: int, rtarget: int,
+                          lower: str, kinds: TargetKinds, expected: dict, by_name: dict,
+                          our_image, retail_image, r_text_range: tuple[int, int],
+                          implied: dict[str, int] | None = None,
+                          implied_ci: dict[str, int] | None = None,
+                          our_cxx_handlers: set[int] | None = None,
+                          cxx_prologue: bytes | None = None,
+                          retail_cxx_seen: set[int] | None = None,
+                          o_text_range: tuple[int, int] | None = None) -> str:
+    """Classify ANY relocated .text target (both equal and unequal words) against retail without 1-byte heuristics."""
+    r_lo, r_hi = r_text_range
+    if kinds.region(target) != ".text" or not (r_lo <= rtarget < r_hi):
+        return "different target"
+    # 1. Paired game function start
+    want = {placemap.lookup(expected, n, o, by_name) for n, o in kinds.names.get(target, ())} - {None}
+    if want:
+        return "same function" if rtarget in want else "different target"
+    # 2. Same-function interior target (bounded strictly by verified COFF extent, never 64 KiB or inflated retail size)
+    if addr <= target < addr + fn_span:
+        return "same-function interior" if (rtarget - retail_addr) == (target - addr) else "different target"
+    # 3. EH handler stub (.text$x) — requires positive our_cxx_handlers evidence + validates FuncInfo/UnwindMap/TryBlockMap
+    if our_cxx_handlers:
+        o_eh = _eh_stub_sig(our_image, target, expected_handler=our_cxx_handlers, text_range=o_text_range)
+        if o_eh is not None:
+            r_eh = _eh_stub_sig(retail_image, rtarget, handler_prologue=cxx_prologue,
+                                handler_range=(decomp.GAME_END, r_hi) if cxx_prologue else None,
+                                text_range=r_text_range)
+            if r_eh != o_eh:
+                return "different target"
+            if retail_cxx_seen is not None:
+                rcode = retail_image.read(rtarget, 10)
+                if rcode and len(rcode) == 10:
+                    r_jmp = (rtarget + 10 + int.from_bytes(rcode[6:10], "little", signed=True)) & 0xFFFFFFFF
+                    if retail_cxx_seen and r_jmp not in retail_cxx_seen:
+                        return "different target"
+                    retail_cxx_seen.add(r_jmp)
+            return "eh handler stub"
+    # 4. Import thunk (`jmp [IAT]`)
+    o_imp = _import_thunk_target(our_image, target)
+    if o_imp is not None:
+        r_imp = _import_thunk_target(retail_image, rtarget)
+        return "import thunk" if r_imp == o_imp else "different target"
+    # 5 & 6. Library function or unindexed/static game code — must match proven symbol identity from implied table
+    if implied:
+        imp_addr, contradicted = _lookup_implied(target, kinds, implied, implied_ci or {})
+        if contradicted:
+            return "different target"
+        if imp_addr is not None:
+            if rtarget != imp_addr:
+                return "different target"
+            if kinds.kind(target, lower) == "library":
+                return "library function" if decomp.GAME_END <= rtarget < r_hi else "different target"
+            return "unindexed or static game code" if r_lo <= rtarget < decomp.GAME_END else "different target"
+    return "unclassified"
+
+
+def breakdown(linkdir: Path, expected: dict, relocs: dict, retail_image, our_image, sizes: dict[int, int],
+              game_objects: set[str], implied: dict[str, int] | None = None,
+              fn_extents: dict[tuple[str, str], int] | None = None) -> dict:
+    """Relocated words of the paired functions, by relocation type and target kind, plus complete .text target wiring
+    verification across ALL relocated .text words (both equal and unequal raw bytes)."""
     kinds = TargetKinds(linkdir / "BEA.map", game_objects, our_image.sections)
+    by_name = placemap.unique_addresses(expected)
+    implied_map = implied or {}
+    implied_ci = {k.lower(): v for k, v in implied_map.items() if ":" in k}
+    extents_map = fn_extents or {}
+    r_text = next(((va, va + max(vs, rs)) for nm, va, vs, _p, rs in getattr(retail_image, "sections", ()) if nm == ".text"),
+                  (0x401000, 0x5D8000))
+    o_text = next(((va, va + max(vs, rs)) for nm, va, vs, _p, rs in getattr(our_image, "sections", ()) if nm == ".text"),
+                  None)
+    our_cxx_handlers = {a for a, nms in kinds.names.items() if any(n == "___CxxFrameHandler" for n, _o in nms)}
+    cxx_prologue: bytes | None = None
+    if our_cxx_handlers:
+        first_cxx = next(iter(sorted(our_cxx_handlers)))
+        p = our_image.read(first_cxx, 16)
+        if p and len(p) == 16:
+            cxx_prologue = p
+    retail_cxx_seen: set[int] = set()
     table: dict[str, dict[str, list[int]]] = {"rel32": {}, "dir32": {}}   # type -> kind -> [words unequal, bytes unequal, words total]
     per_object: dict[str, dict[str, int]] = {}
-    wiring = {"same function": 0, "different function": 0, "not a paired function start": 0}
+    wiring = {
+        "same function": 0,
+        "same-function interior": 0,
+        "eh handler stub": 0,
+        "import thunk": 0,
+        "library function": 0,
+        "unindexed or static game code": 0,
+        "different target": 0,
+        "unclassified": 0,
+    }
+    wiring_unequal = dict(wiring)
+    unclassified_samples: list[dict] = []
 
-    def visit(obj, addr, ours, retail, mine, retail_addr):
+    def visit(obj, addr, ours, retail, mine, retail_addr, owner_key=None):
         lower = obj.lower()
+        if extents_map:
+            fn_span = extents_map.get(owner_key, 0) if owner_key is not None else 0
+        else:
+            fn_span = len(ours)
+        body_len = min(len(ours), len(retail))
         for off, typ in mine:
-            if off + OPERAND > min(len(ours), len(retail)):
+            width = REL_WIDTH.get(typ, 0)
+            if width != 4 or typ not in (REL32, 0x06):
                 continue
-            w, r = ours[off:off + 4], retail[off:off + 4]
+            if off < 0 or off + 4 > fn_span:
+                # Negative or out-of-COFF-extent relocation: count explicitly instead of silently accepting/skipping.
+                wiring["different target"] += 1
+                wiring_unequal["different target"] += 1
+                if len(unclassified_samples) < 25:
+                    unclassified_samples.append({
+                        "caller_obj": obj, "caller_ours": f"{addr:08x}", "caller_retail": f"{retail_addr:08x}",
+                        "off": f"+0x{off:x}", "typ": "rel32" if typ == REL32 else "dir32",
+                        "reason": (
+                            "negative relocation offset" if off < 0
+                            else f"relocation exceeds verified COFF extent ({fn_span} B; body {body_len} B)"
+                        ),
+                        "category": "different target",
+                    })
+                continue
+            if off + 4 <= body_len:
+                w, r = ours[off:off + 4], retail[off:off + 4]
+            else:
+                # Trailing COMDAT switch-table entry inside verified COFF extent after retail_size: still verify!
+                w = our_image.read(addr + off, 4)
+                r = retail_image.read(retail_addr + off, 4)
+                if w is None or len(w) != 4 or r is None or len(r) != 4:
+                    wiring["different target"] += 1
+                    wiring_unequal["different target"] += 1
+                    if len(unclassified_samples) < 25:
+                        unclassified_samples.append({
+                            "caller_obj": obj, "caller_ours": f"{addr:08x}", "caller_retail": f"{retail_addr:08x}",
+                            "off": f"+0x{off:x}", "typ": "rel32" if typ == REL32 else "dir32",
+                            "reason": "unreadable trailing COFF relocation", "category": "different target",
+                        })
+                    continue
             word = int.from_bytes(w, "little")
             target = (addr + off + 4 + word) & 0xFFFFFFFF if typ == REL32 else word
-            if typ not in (REL32, 0x06):
-                continue
+            rword = int.from_bytes(r, "little")
+            rtarget = (retail_addr + off + 4 + rword) & 0xFFFFFFFF if typ == REL32 else rword
             row = table["rel32" if typ == REL32 else "dir32"].setdefault(kinds.kind(target, lower), [0, 0, 0])
             row[2] += 1
+            # Classify EVERY REL32 relocation (even if out-of-image) and every DIR32 touching .text on either side.
+            if typ == REL32 or kinds.region(target) == ".text" or (r_text[0] <= rtarget < r_text[1]):
+                cat = _classify_text_target(
+                    addr, retail_addr, fn_span, target, rtarget, lower,
+                    kinds, expected, by_name, our_image, retail_image, r_text,
+                    implied=implied_map, implied_ci=implied_ci,
+                    our_cxx_handlers=our_cxx_handlers,
+                    cxx_prologue=cxx_prologue, retail_cxx_seen=retail_cxx_seen,
+                    o_text_range=o_text,
+                )
+                wiring[cat] += 1
+                if w != r:
+                    wiring_unequal[cat] += 1
+                if cat in ("different target", "unclassified") and len(unclassified_samples) < 25:
+                    unclassified_samples.append({
+                        "caller_obj": obj, "caller_ours": f"{addr:08x}", "caller_retail": f"{retail_addr:08x}",
+                        "off": f"+0x{off:x}", "typ": "rel32" if typ == REL32 else "dir32",
+                        "target_ours": f"{target:08x}", "target_retail": f"{rtarget:08x}",
+                        "target_sym": kinds.symbol(target), "category": cat,
+                    })
             if w != r:
-                if kinds.region(target) == ".text":
-                    rword = int.from_bytes(r, "little")
-                    rtarget = (retail_addr + off + 4 + rword) & 0xFFFFFFFF if typ == REL32 else rword
-                    want = {placemap.lookup(expected, n, o) for n, o in kinds.names.get(target, ())} - {None}
-                    wiring["not a paired function start" if not want else "same function" if rtarget in want else "different function"] += 1
                 row[0] += 1
                 row[1] += sum(x != y for x, y in zip(w, r))
                 po = per_object.setdefault(obj, {})
@@ -200,7 +470,9 @@ def breakdown(linkdir: Path, expected: dict, relocs: dict, retail_image, our_ima
                 po[key] = po.get(key, 0) + 1
 
     res = compare(linkdir, expected, relocs, retail_image, our_image, sizes, visit)
-    return {"summary": res, "kinds": table, "per_object": per_object, "wiring": wiring}
+    return {"summary": res, "kinds": table, "per_object": per_object,
+            "wiring": wiring, "wiring_unequal": wiring_unequal,
+            "wiring_issues": unclassified_samples}
 
 
 def data_pairs(linkdir: Path, expected: dict, relocs: dict, retail_image, our_image, sizes: dict[int, int]) -> list[tuple[int, int, str]]:
@@ -209,9 +481,9 @@ def data_pairs(linkdir: Path, expected: dict, relocs: dict, retail_image, our_im
     kinds = TargetKinds(linkdir / "BEA.map", set(), our_image.sections)
     out = []
 
-    def visit(obj, addr, ours, retail, mine, retail_addr):
+    def visit(obj, addr, ours, retail, mine, retail_addr, _owner_key=None):
         for off, typ in mine:
-            if typ == 0x06 and off + OPERAND <= min(len(ours), len(retail)):
+            if typ == 0x06 and off + 4 <= min(len(ours), len(retail)):
                 t = int.from_bytes(ours[off:off + 4], "little")
                 if kinds.region(t) in (".rdata", ".data", ".bss"):
                     out.append((t, int.from_bytes(retail[off:off + 4], "little"), obj))
@@ -295,8 +567,12 @@ def main() -> None:
     ap.add_argument("--breakdown", action="store_true", help="classify the unequal relocated words by what they point at")
     a = ap.parse_args()
     decomp.require_inputs("SPECIMEN")
-    expected = placemap.frozen_expected(a.expected) if a.expected else placemap.expected_by_object()
-    relocs = function_relocs(a.build)
+    if a.expected:
+        expected = placemap.frozen_expected(a.expected)
+        implied = placemap.frozen_implied(a.expected)
+    else:
+        expected, implied = placemap.expected_and_implied()
+    relocs, fn_extents = function_relocs_and_extents(a.build)
     sizes = {addr: f.size for addr, f in decomp.retail_functions().items()}
     retail = PeImage(decomp.SPECIMEN, decomp.SPECIMEN_SHA256)
     ours = PeImage(a.linkdir / "BEA.exe")
@@ -319,11 +595,13 @@ def main() -> None:
         return
     if a.breakdown:
         game = {p.name.lower() for p in a.build.rglob("*.obj")}
-        bd = breakdown(a.linkdir, expected, relocs, retail, ours, sizes, game)
+        bd = breakdown(a.linkdir, expected, relocs, retail, ours, sizes, game, implied=implied, fn_extents=fn_extents)
         res = bd["summary"]
     else:
         res = compare(a.linkdir, expected, relocs, retail, ours, sizes)
-    print(f"{res['functions']} paired functions, {res['bytes']} bytes compared against retail at each function's own address:")
+    print(f"{res['functions']} paired functions, {res['bytes']} bytes compared against retail at each function's own address "
+          f"(excluded: {res['excluded']['compiler_internal']} internal, {res['excluded']['folded_aliases']} folded, "
+          f"{res['excluded']['unpaired_or_library']} unpaired/library):")
     print(f"  raw aligned            {res['raw']:>9}  {res['raw_pct']:.2f}%")
     print(f"  rel32 operands masked  {res['rel32']:>9}  {res['rel32_pct']:.2f}%")
     print(f"  all relocations masked {res['all']:>9}  {res['all_pct']:.2f}%   (code identical except addresses)")
@@ -332,12 +610,30 @@ def main() -> None:
             print(f"unequal {typ} words, by what our word points at (unequal words / bytes / all words):")
             for kind, (w, b, t) in sorted(rows.items(), key=lambda kv: -kv[1][0]):
                 print(f"  {kind:18} {w:>8} {b:>8} {t:>8}")
-        print("unequal words pointing into .text: is our target the function retail's word points at?")
-        for k, v in bd["wiring"].items():
-            print(f"  {k:28} {v:>8}")
-        res = dict(res, breakdown=bd["kinds"], wiring=bd["wiring"], per_object_unequal=bd["per_object"])
+        print("ALL relocated words pointing into .text (all / unequal):")
+        for k in bd["wiring"]:
+            print(f"  {k:30} {bd['wiring'][k]:>8} {bd['wiring_unequal'][k]:>8}")
+        if bd["wiring_issues"]:
+            print("wiring issues (first 25):")
+            for issue in bd["wiring_issues"]:
+                print(" ", issue)
+        res = dict(res, breakdown=bd["kinds"], wiring=bd["wiring"], wiring_unequal=bd["wiring_unequal"],
+                   wiring_issues=bd["wiring_issues"], per_object_unequal=bd["per_object"])
     if a.json:
         a.json.write_text(json.dumps(res, indent=1))
+    if a.breakdown:
+        problems = []
+        if res["functions"] == 0:
+            problems.append("0 paired functions compared")
+        if res["all"] != res["bytes"]:
+            problems.append(f"masked equality {res['all']}/{res['bytes']} ({res['all_pct']:.2f}%) < 100%")
+        if bd["wiring"]["different target"] > 0 or bd["wiring"]["unclassified"] > 0:
+            problems.append(
+                f"{bd['wiring']['different target']} different target(s), "
+                f"{bd['wiring']['unclassified']} unclassified"
+            )
+        if problems:
+            raise SystemExit("alignedeq breakdown failed: " + "; ".join(problems))
 
 
 if __name__ == "__main__":

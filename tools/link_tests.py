@@ -146,6 +146,8 @@ class Order(unittest.TestCase):
     def test_response_lists_options_then_objects_then_libraries(self):
         lines = link.response([Path("/b/a.obj")], [Path("/l/x.lib")], Path("/o")).splitlines()
         self.assertEqual(lines[0], "/nologo")
+        self.assertNotIn("/FORCE:UNRESOLVED", lines)
+        self.assertNotIn("/FORCE:MULTIPLE", lines)
         self.assertTrue(lines[-3].startswith("/OUT:") and lines[-3].endswith("BEA.exe"))
         self.assertEqual(lines[-2:], ["Z:\\b\\a.obj", "Z:\\l\\x.lib"])
 
@@ -154,8 +156,70 @@ class Unresolved(unittest.TestCase):
     def test_decorated_names_are_preferred_and_counted_once(self):
         log = ('a.obj : error LNK2001: unresolved external symbol "int gX" (?gX@@3HA)\n'
                'b.obj : error LNK2001: unresolved external symbol "int gX" (?gX@@3HA)\n'
+               'd.obj : error LNK2019: unresolved external symbol "void __cdecl Foo(void)" (?Foo@@YAXXZ) referenced in function _main\n'
+               'e.obj : error LNK2019: unresolved external symbol _bar referenced in function "void __cdecl Caller(void)" (?Caller@@YAXXZ)\n'
                'c.obj : error LNK2001: unresolved external symbol _compress\n')
-        self.assertEqual(link.unresolved(log), ["?gX@@3HA", "_compress"])
+        self.assertEqual(link.unresolved(log), ["?Foo@@YAXXZ", "?gX@@3HA", "_bar", "_compress"])
+
+    def test_multiply_defined_catches_both_cpp_and_c_symbols(self):
+        log = ('a.obj : error LNK2005: "int gX" (?gX@@3HA) already defined in b.obj\n'
+               'dsound.lib(DSOUND.dll) : warning LNK4006: _DirectSoundCreate8@12 already defined in thunks.obj; second definition ignored\n')
+        self.assertEqual(
+            link.multiply_defined(log),
+            [("?gX@@3HA", "b.obj"), ("_DirectSoundCreate8@12", "thunks.obj")],
+        )
+
+    def test_verify_multiply_defined_checks_both_owners_completeness_and_unparsed_lines(self):
+        specs = {"_DirectSoundCreate8@12": "dsound.dll", "_compress": "zlib.dll"}
+        libs = {"DSOUND.LIB", "zlib.lib"}
+        ok_log = (
+            "dsound.lib(DSOUND.dll) : warning LNK4006: _DirectSoundCreate8@12 already defined in thunks.obj; second definition ignored\n"
+            "zlib.lib(zlib.dll) : warning LNK4006: _compress already defined in thunks.obj; second definition ignored\n"
+        )
+        all_s, unexp, miss, unp = link.verify_multiply_defined(ok_log, specs, libs)
+        self.assertEqual((unexp, miss, unp), ([], [], []))
+        self.assertEqual(all_s, ["_DirectSoundCreate8@12", "_compress"])
+        # Rogue .obj defining _compress MUST be flagged unexpected even though first_owner is thunks.obj!
+        rogue_log = (
+            "dsound.lib(DSOUND.dll) : warning LNK4006: _DirectSoundCreate8@12 already defined in thunks.obj; second definition ignored\n"
+            "rogue.obj : warning LNK4006: _compress already defined in thunks.obj; second definition ignored\n"
+        )
+        _, unexp2, miss2, _ = link.verify_multiply_defined(rogue_log, specs, libs)
+        self.assertEqual(len(unexp2), 1)
+        self.assertEqual(miss2, ["_compress"])
+        # Unparsed LNK4006 line MUST be flagged!
+        _, _, _, unp3 = link.verify_multiply_defined("strange LNK4006 diagnostic format\n", specs, libs)
+        self.assertEqual(len(unp3), 1)
+
+    def test_objects_strict_manifest_rejects_stale_obj(self):
+        with tempfile.TemporaryDirectory() as d:
+            bdir, sdir = Path(d) / "build", Path(d) / "src"
+            bdir.mkdir()
+            sdir.mkdir()
+            (sdir / "good.cpp").write_text("")
+            (bdir / "good.obj").write_bytes(b"")
+            (bdir / "stale.obj").write_bytes(b"")
+            with self.assertRaisesRegex(SystemExit, "stale/unlisted"):
+                link.objects(bdir, None, sdir, strict_manifest=True)
+
+    def test_main_exits_nonzero_on_failed_link_missing_outputs_or_unexpected_symbols(self):
+        with tempfile.TemporaryDirectory() as d:
+            out = Path(d)
+            for label, manifest, create_map in (
+                ("nonzero_rc", {"returncode": 1, "exe_sha256": None, "unresolved": [], "unexpected_multiply_defined": []}, False),
+                ("missing_map", {"returncode": 0, "exe_sha256": "aa", "unresolved": [], "unexpected_multiply_defined": []}, False),
+                ("unresolved", {"returncode": 0, "exe_sha256": "aa", "unresolved": ["_x"], "unexpected_multiply_defined": []}, True),
+                ("unexpected_mult", {"returncode": 0, "exe_sha256": "aa", "unresolved": [], "unexpected_multiply_defined": ["_y"]}, True),
+            ):
+                with self.subTest(case=label):
+                    if create_map:
+                        (out / "BEA.map").write_text("map\n")
+                    else:
+                        (out / "BEA.map").unlink(missing_ok=True)
+                    with patch.object(sys, "argv", ["link.py", "--out", str(out), "--no-compare"]), \
+                            patch.object(link, "link", return_value=manifest):
+                        with self.assertRaises(SystemExit):
+                            link.main()
 
 
 class Imports(unittest.TestCase):
@@ -302,6 +366,47 @@ class Thunks(unittest.TestCase):
 
     def test_thunks_file_skips_comments_and_keeps_order(self):
         self.assertEqual(link.read_thunks("# c\n_X@4\tDLL.dll\tX\n\n_Y\tDLL.dll\t#7\n"), ["_X@4", "_Y"])
+
+    def test_verify_multiply_defined_enforces_exact_import_lib_per_dll_and_strict_manifest_missing_obj(self):
+        # LIBCMT.LIB(DSOUND.dll) must be rejected even though LIBCMT.LIB is pinned!
+        bad_log = "LIBCMT.LIB(DSOUND.dll) : warning LNK4006: _DirectSoundCreate8@12 already defined in thunks.obj; second definition ignored\n"
+        good_log = "dsound.lib(DSOUND.dll) : warning LNK4006: _DirectSoundCreate8@12 already defined in thunks.obj; second definition ignored\n"
+        specs = {"_DirectSoundCreate8@12": "dsound.dll"}
+        pinned = {"LIBCMT.LIB", "dsound.lib"}
+        _, unexp_bad, miss_bad, _ = link.verify_multiply_defined(bad_log, specs, pinned, expected_count=1)
+        self.assertTrue(unexp_bad)
+        self.assertEqual(miss_bad, ["_DirectSoundCreate8@12"])
+        _, unexp_ok, miss_ok, _ = link.verify_multiply_defined(good_log, specs, pinned, expected_count=1)
+        self.assertEqual((unexp_ok, miss_ok), ([], []))
+        # Wrong expected_count (e.g. 31 vs 32) must report unexpected count mismatch
+        _, unexp_cnt, _, _ = link.verify_multiply_defined(good_log, specs, pinned, expected_count=32)
+        self.assertTrue(any("thunk-spec-count" in x for x in unexp_cnt), unexp_cnt)
+        # strict_manifest=True must reject missing objects as well as stale objects
+        with tempfile.TemporaryDirectory() as d:
+            bld, src = Path(d) / "build", Path(d) / "src"
+            bld.mkdir()
+            src.mkdir()
+            (src / "a.cpp").write_text("")
+            (src / "b.cpp").write_text("")
+            (bld / "a.obj").write_bytes(b"")
+            with self.assertRaisesRegex(SystemExit, "missing compiled object"):
+                link.objects(bld, None, src, strict_manifest=True)
+            # Active lib_order with missing config/link-thunks.txt MUST fail loudly!
+            (bld / "b.obj").write_bytes(b"")
+            lib_ord = Path(d) / "lib-order.txt"
+            lib_ord.write_text("")
+            inputs_f = Path(d) / "inputs.sha256"
+            inputs_f.write_text("")
+            with patch.object(link.decomp, "check_toolchain", return_value=None), \
+                    patch.object(link.decomp, "require_inputs", return_value=None), \
+                    patch.object(link, "INPUTS", inputs_f), \
+                    patch.object(link, "OBJECT_ORDER", Path(d) / "no-order.txt"), \
+                    patch.object(link.decomp, "ROOT", Path(d)), \
+                    patch.object(link, "third_party", return_value=[]), \
+                    patch.object(link, "library_layout", return_value=[]), \
+                    patch.object(link, "THUNKS", Path(d) / "missing-thunks.txt"):
+                with self.assertRaisesRegex(SystemExit, "missing required thunk table"):
+                    link.link(bld, Path(d) / "out", lib_order=lib_ord)
 
     def test_the_config_file_matches_the_specimens_thunk_run_when_present(self):
         if not link.decomp.SPECIMEN.exists():

@@ -270,6 +270,7 @@ PCMusic.cpp
 PCPlatform.cpp
 PCRTID.cpp
 pcsoundmanager.cpp
+PCSystem.cpp
 # C FE/PC misc
 adpcm.c
 Credits.cpp
@@ -352,3 +353,4 @@ splinebasis.c
 # members as objects, so the object holding PauseMenu's commons links after them to keep its commons first.
 [after libraries]
 pausecommons.c
+# not in this tree: Microsoft DirectX SDK sample code the game linked (README, "What is left out"); its functions are not counted as matched:

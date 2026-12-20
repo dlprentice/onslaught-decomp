@@ -44,7 +44,9 @@ PauseMenu's two COMMON buffers (Proven mechanisms). What then still separates th
 ## Stage model
 
 `tools/link.py` runs LINK.EXE 6.00.8447 (the pinned VC6 SP5 linker) under Wine in a private prefix, with
-`/OPT:REF /OPT:ICF /FIXED /FORCE:UNRESOLVED /FORCE:MULTIPLE /VERBOSE`. Its inputs are pinned (`config/link-inputs.sha256`,
+`/OPT:REF /OPT:ICF /FIXED /VERBOSE` (adding `/FORCE:MULTIPLE` only when `thunks.obj` supplies the 32 verified
+import-thunk overrides from `config/link-thunks.txt`, and never `/FORCE:UNRESOLVED` unless `--allow-force` is passed
+explicitly). Its inputs are pinned (`config/link-inputs.sha256`,
 `config/link-sources.sha256`); it refuses a changed one. Each stage fixes one layer of the retail layout:
 
 1. **Objects and imports.** The 14 import libraries (retail's descriptor order), the library members and the game
@@ -381,11 +383,7 @@ Each is labelled where it lives and removed when its question closes.
   would put their commons ahead of PauseMenu's. `pausecommons.c` therefore links after the members. Leaving the
   common-defining members to library search instead moves their code (`.text` equal in place 222,265 to 113,021) and
   was rejected.
-- **`linklib/provisional.cpp` and `linklib/aliases.tsv`**: link-only definitions (`SYSTEM` at `00896ca4`, `gNoMeshPartOptimise`, `CWeapon::GetReadiness`, `gLinkBss_provisional[1608]`). `linklib/aliases.tsv` is now empty (0 aliases): all five former weak aliases (`GAME_RENDER_MODE`, `RenderMeshPart0054b800`, and `CXBOXAsyncCache::{Busy,GrabMutex,ReleaseMutex}`) now spell their real definitions directly in `src/`. Never part of the score.
-  Its two initializer funclets (`_$E10`, 32 bytes, and `_$E13`, 208 bytes, 240 bytes in all, linked after the last CRT member)
-  belong to `SYSTEM`'s real defining object (the missing-objects question); they and the three-versus-two thunk are what
-  remains of the library region's excess over retail's after the thunks above (304 = 240 + 6 + padding + the library members'
-  net +3 and NvTriStrip's +16).
+- **`linklib/provisional.cpp` and `linklib/aliases.tsv`**: `linklib/provisional.cpp` now holds only the end-stage unreferenced `.bss` layout stand-in (`gLinkBss_provisional[1608]`), with zero behavioral symbols or code. All former provisional definitions have moved into `src/`: `gNoMeshPartOptimise` now spells `CLIPARAMS.mNoMeshPartReduction` in `src/mesh.cpp`, `SYSTEM` (`00896ca4`) lives in data-only `src/PCSystem.cpp` at its exact retail `.bss` slot between `pcsoundmanager.obj` and `Credits.obj`, and `CWeapon::GetReadiness` (unreferenced in retail; dropped by `/OPT:REF`) lives in `src/weapon.cpp`. `linklib/aliases.tsv` is empty (0 aliases): all five former weak aliases (`GAME_RENDER_MODE`, `RenderMeshPart0054b800`, and `CXBOXAsyncCache::{Busy,GrabMutex,ReleaseMutex}`) spell their real definitions directly in `src/`. Never part of the score.
 - **mixermap's dropped `delete []` witness**:
   retail emits `SMixerSlot`'s constructor (`00523200`) and destructor (`00523210`) between `SMixerSlot::Init` and
   `CMixerMap::Destroy`. The constructor is a plain out-of-line definition after `Init`. The destructor cannot be: a plain

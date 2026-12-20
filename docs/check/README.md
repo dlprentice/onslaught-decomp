@@ -1,20 +1,24 @@
 # The check behind the score
 
 Status: generated comparison-evidence documentation
-Last updated: 2026-11-21
+Last updated: 2026-12-11
 Summary: the check this tree's score comes from: how it was run, a summary of its log (the full log is not published; its SHA-256 is given here), and its table of matched symbols.
 
 Code-changing exports carry a `python3 tools/decomp.py score` run from the exported tree itself, with the README's
-pinned inputs and fixed compiler paths; the maintainers run it when they import a change. A pull request owes the
-`check` run on its changed files (CONTRIBUTING.md), not a score. A documentation-only export may retain a previous
-result only after all compared source, configuration, tools and input pins are checked unchanged. Its publication does
-not imply a new score run.
+pinned inputs and fixed compiler paths. For source pull requests, follow `CONTRIBUTING.md` and report `check` results
+before and after the change. For headers or shared declarations, run `check` without file arguments.
 
-When retaining evidence for a documentation-only export, record its originating public commit and verify that the
-score, matched table and summary remain unchanged. The records below describe the measured run, not an implied new
-run for every prose edit:
+Both `check` and `score` exit non-zero on any function mismatch, missing game function (outside
+`config/public-exclusions.json`), virtual-table failure, failed import thunk or symbol conflict (`--allow-mismatch` opts
+out for diagnostic runs). When reproducing this run, compare your `build/matched.tsv` with [matched.tsv](matched.tsv) at each address.
+A folded alias can disappear without changing the score. Review virtual-table verdicts separately and check your
+own log for placement conflicts, which the published summary does not list individually.
 
-- **Origin**: retained unchanged from public commit `06c0b83d6274aa4d53f331691de17ce725498ff3` (compared source, configuration, tooling and input pins checked unchanged; this export does not claim a new score run).
+A documentation-only export may retain a previous result after verifying that the compared source, configuration,
+build and comparison logic, and input pins are unchanged. Record the originating public commit and verify that the
+score, matched table and summary remain unchanged.
+
+- **Origin**: measured by a full `python3 tools/decomp.py score` run from this export.
 - [check-summary.txt](check-summary.txt): the log reduced to what can be published: the score line, how many function
   symbols matched (the log has one line per annotated function symbol: `match` or the kind of difference, its address,
   name and source; symbols the linker folded share an address), the virtual-table results (one line per table in the log),
@@ -23,7 +27,7 @@ run for every prose edit:
   single lines: the file, function and offset of any build concession (without its bytes) and, for a virtual table that does not match, its class and result.
 - The full log is not published: the compiler's warnings in it name build paths, and any build-concession line would
   carry the bytes it changes. The maintainers keep it with their release logs, and its SHA-256 is
-  `c009f05cd430944458440ce7b217a9ab39662ad20b54cd3c78bd99e98ab871d8`, so that the log can be told from any other.
+  `37b2988fcca661db70e6b60f1096dc7d28bd3e64415d80b8b51cebb48cca9897`, so that the log can be told from any other.
 - [matched.tsv](matched.tsv): the run's `build/matched.tsv`, one row per matched symbol (address, retail size, the
   function table's name, the symbol, its demangled form and the source that defines it). Several symbols can share one
   address where the linker folded identical functions, so it has more rows than the score counts functions.

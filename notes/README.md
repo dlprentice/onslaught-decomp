@@ -1,7 +1,7 @@
 # Notes
 
 Status: active index
-Last updated: 2026-11-21 (0 build concessions)
+Last updated: 2026-12-14
 Summary: the matching knowledge behind the decompilation, by area.
 
 The source's own comments hold the per-function knowledge that shaped it (the `STAND-IN`, `RECONSTRUCTED` and
@@ -37,8 +37,10 @@ before it is published.
   import thunk is the small stub in the executable that jumps through one of its slots.
 - **RTTI**, **vtable**: run-time type information the compiler stores for classes with virtual functions, and the
   table of a class's virtual function addresses. `tools/rtti.py` reads the class names from the RTTI.
-- **Funclet**: a small compiler-generated cleanup routine run while an exception unwinds. The function table names
-  them `Unwind@ADDRESS`.
+- A **funclet** is a small compiler-generated cleanup routine run while an exception unwinds. The
+  [function table](../config/README.md#the-function-table) usually names these `Unwind@ADDRESS`. The score
+  lists their number and size independently of parent matches. It excludes them from the match totals and
+  does not verify their bytes.
 - **Concession** (and the `STAND-IN`, `RECONSTRUCTED` and `CONCESSION` marks): a place where reproducing the retail bytes
   needed something other than the form the original authors would have written. Each is labelled with what proved it.
   A `STAND-IN` helper struct or a run of redundant brackets exists so that the Visual C++ 6 compiler the 2003 game was built with emits the
@@ -46,8 +48,7 @@ before it is published.
   optimisation and not the original authors' style; the original spelling is unknown, and replacing a stand-in with a
   natural form that gives the same bytes is welcome. Examples are in [matching-techniques.md](matching-techniques.md)
   and [compiler-findings.md](compiler-findings.md).
-  No functions currently rely on post-compile object patching (`config/object-patches.tsv` has 0 rows; all 5,449 public
-  functions, and all 5,482 in the full tree, match purely from source, with 0 link aliases in `linklib/aliases.tsv`).
+  The [published score](../docs/SCORE.md) used no post-compile object patches or link aliases.
 - **PC24, PC53 and PC64**: the x87 precision-control settings for 24-, 53- and 64-bit significands (single, double and extended precision).
 - **RN**: round to nearest, the x87 default rounding mode.
 - **CW**: the x87 control word, which holds the precision and rounding settings above.

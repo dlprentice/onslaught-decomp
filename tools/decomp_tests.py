@@ -4,6 +4,7 @@ import collections
 import unittest
 import contextlib
 import hashlib
+import json
 import os
 import stat
 import subprocess
@@ -105,6 +106,28 @@ class ToolchainHeaders(unittest.TestCase):
                             target.write_bytes(fixtures["VECTOR"])
                             (headers / "SHADOW.H").unlink(missing_ok=True)
                             decomp.check_toolchain()
+
+
+class GameDataLinks(unittest.TestCase):
+    def test_relative_game_root_links_the_file_that_passed_the_pin(self):
+        with tempfile.TemporaryDirectory() as temp, contextlib.chdir(temp):
+            root = Path.cwd()
+            game = Path("game")
+            rel = "data/example/input.txt"
+            source = game / rel
+            source.parent.mkdir(parents=True)
+            source.write_bytes(b"authored input")
+            digest = hashlib.sha256(source.read_bytes()).hexdigest()
+            (root / "game-data.sha256").write_text(f"{digest}  {rel}\n")
+            link = root / "src" / rel
+            with patch.object(decomp, "ROOT", root), patch.object(decomp, "CONFIG", root), \
+                    patch.object(decomp, "GAME", game):
+                decomp.link_game_data()
+                self.assertTrue(link.is_symlink())
+                self.assertTrue(link.samefile(source))
+                source.write_bytes(b"changed input")
+                with self.assertRaisesRegex(SystemExit, "differs from the pinned game data"):
+                    decomp.link_game_data()
 
 
 class PrecompiledHeader(unittest.TestCase):
@@ -620,10 +643,6 @@ class CompilerDiagnostics(unittest.TestCase):
                 child.wait(timeout=5)
 
 
-if __name__ == "__main__":
-    unittest.main()
-
-
 class CaseTwins(unittest.TestCase):
     """An object left by a source whose name differed only in case is removed before the new compile (Wine opens
     files case-insensitively and would write the new output under the old name)."""
@@ -661,22 +680,35 @@ class ImportThunks(unittest.TestCase):
                 0x0055D5EC: f(0x0055D5EC, 6, "uncompress"), 0x0055D5F2: f(0x0055D5F2, 6, "AVIStreamWrite"),
                 0x00401000: f(0x00401000, 52, "GameFunction")}
 
+    def _with_pins(self, fn):
+        with tempfile.TemporaryDirectory() as d:
+            cfg = Path(d)
+            (cfg / "link-thunks.txt").write_text(
+                "_compress\tzlib.dll\tcompress\n"
+                "_DirectSoundCreate8@12\tDSOUND.dll\t#11\n"
+                "_uncompress\tzlib.dll\tuncompress\n"
+                "_AVIStreamWrite@32\tAVIFIL32.dll\tAVIStreamWrite\n"
+            )
+            with patch.object(decomp, "CONFIG", cfg):
+                return fn()
+
     def test_named_ordinal_and_refused_thunks(self):
-        got = {a: ok for a, _n, ok in decomp.import_thunks(self.image(), self.table())}
-        self.assertEqual(got, {0x0055D5E0: True,     # named slot, same name
-                               0x0055D5E6: True,     # ordinal import: nothing to compare, still a linker stub
+        got = self._with_pins(lambda: {a: ok for a, _n, ok in decomp.import_thunks(self.image(), self.table())})
+        self.assertEqual(got, {0x0055D5E0: True,     # named slot, same name and DLL pin
+                               0x0055D5E6: True,     # ordinal import matching pinned ordinal and DLL
                                0x0055D5EC: False,    # named slot, different name: the table is wrong
                                0x0055D5F2: False})   # not a jmp [IAT]
 
     def test_wrong_size_is_refused(self):
         table = self.table()
         table[0x0055D5E0] = decomp.RetailFunction(0x0055D5E0, 12, "compress")
-        got = {a: ok for a, _n, ok in decomp.import_thunks(self.image(), table)}
+        got = self._with_pins(lambda: {a: ok for a, _n, ok in decomp.import_thunks(self.image(), table)})
         self.assertFalse(got[0x0055D5E0])
 
     def test_only_verified_thunks_leave_the_game_count(self):
         table = self.table()
-        s = decomp.score([], table, decomp.import_thunks(self.image(), table))
+        thunks = self._with_pins(lambda: decomp.import_thunks(self.image(), table))
+        s = decomp.score([], table, thunks)
         self.assertEqual(s["importThunks"], 2)
         self.assertEqual(s["gameFunctions"], 3)          # the game function and the two refused thunks
         self.assertEqual(decomp.score([], table)["gameFunctions"], 5)
@@ -688,47 +720,47 @@ _TRIAGE_PATH = Path(__file__).resolve().parent / "matching-archive/scans/triage.
 @unittest.skipUnless(_TRIAGE_PATH.exists(),
                      "tools/matching-archive/scans/ (the research scanners) is not in this tree")
 class TriageCallDiagnostics(unittest.TestCase):
-    def test_decoding_excludes_embedded_e8_but_keeps_unnamed_call(self):
+    @classmethod
+    def setUpClass(cls):
         import importlib.util
         spec = importlib.util.spec_from_file_location("triage", _TRIAGE_PATH)
-        triage = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(triage)
+        cls.triage = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(cls.triage)
+
+    def test_decoding_excludes_embedded_e8_but_keeps_unnamed_call(self):
         # MOV immediate contains an E8 byte; actual CALL goes to an unknown target.
         data = bytes.fromhex('b8 e8 00 00 00 e8 00 00 00 00 ff d0 c3')
-        direct, indirect, targets, unresolved = triage.call_inventory(data, 0x401000)
+        direct, indirect, targets, unresolved = self.triage.call_inventory(data, 0x401000)
         self.assertEqual((direct, indirect), (1, 1))
         self.assertEqual(dict(targets), {0x40100a: 1})
         self.assertFalse(unresolved)
 
     def test_unresolved_library_keeps_count_without_false_missing_call(self):
-        from tools.scans import triage
         coff = SimpleNamespace(symbols={0: SimpleNamespace(name='_authored_lib')})
         data = bytes.fromhex('e8 00 00 00 00 c3')
-        direct, indirect, targets, unresolved = triage.call_inventory(
+        direct, indirect, targets, unresolved = self.triage.call_inventory(
             data, 0x401000, {}, coff, [(1, 0, decomp.REL_REL32)],
             ['401000: call 0x401005', '401005: ret'])
         self.assertEqual((direct, indirect), (1, 0))
         self.assertEqual(dict(unresolved), {'_authored_lib': 1})
-        self.assertEqual(triage.call_differences(targets, {0x550000: 1}, unresolved), {})
+        self.assertEqual(self.triage.call_differences(targets, {0x550000: 1}, unresolved), {})
 
     def test_relocation_addend_and_ambiguous_bindings(self):
-        from tools.scans import triage
         coff = SimpleNamespace(symbols={0: SimpleNamespace(name='_authored_lib')})
         data = bytes.fromhex('e8 04 00 00 00 c3')
         args = (data, 0x401000, {'_authored_lib': {0x550000}}, coff,
                 [(1, 0, decomp.REL_REL32)], ['401000: call 0x401009'])
-        direct, _, targets, unresolved = triage.call_inventory(*args)
+        direct, _, targets, unresolved = self.triage.call_inventory(*args)
         self.assertEqual((direct, dict(targets), dict(unresolved)), (1, {0x550004: 1}, {}))
         args = list(args); args[2] = {'_authored_lib': {0x550000, 0x560000}}
-        _, _, targets, unresolved = triage.call_inventory(*args)
+        _, _, targets, unresolved = self.triage.call_inventory(*args)
         self.assertFalse(targets)
         self.assertEqual(dict(unresolved), {'_authored_lib': 1})
 
     def test_resolved_target_differences_retain_sign_and_counts(self):
-        from tools.scans import triage
         mine = collections.Counter({0x401010: 2})
         theirs = collections.Counter({0x401010: 1, 0x401020: 1})
-        self.assertEqual(triage.call_differences(mine, theirs, {}),
+        self.assertEqual(self.triage.call_differences(mine, theirs, {}),
                          {0x401010: -1, 0x401020: 1})
 
 
@@ -813,3 +845,386 @@ class GuardAndErrorPaths(unittest.TestCase):
                 decomp.require_inputs("LAB")
         self.assertIn("BEA_LAB", str(stopped.exception))
         self.assertNotIn("nonexistent-unset", str(stopped.exception))
+
+
+class HardenedVerifierGuards(unittest.TestCase):
+    def test_parse_coff_rejects_truncated_section_and_reads_extended_relocs(self):
+        import struct
+        from tools import binfmt
+        with tempfile.TemporaryDirectory() as d:
+            bad = Path(d) / "trunc.obj"
+            hdr = struct.pack("<HHIIIHH", 0x14C, 1, 0, 20 + 40, 0, 0, 0)
+            sec = b".text\0\0\0" + struct.pack("<IIIIIIHHI", 0, 0, 100, 60, 0, 0, 0, 0, 0x60000020)
+            bad.write_bytes(hdr + sec + b"\x90" * 4)
+            with self.assertRaisesRegex(ValueError, "exceeds file size"):
+                binfmt.parse_coff(bad)
+
+            ovfl = Path(d) / "ovfl.obj"
+            body = b"\x90" * 16
+            relocs = struct.pack("<IIH", 3, 0, 0) + struct.pack("<IIH", 2, 0, 6) + struct.pack("<IIH", 8, 0, 20)
+            raw = 20 + 40
+            prel = raw + len(body)
+            psym = prel + len(relocs)
+            hdr = struct.pack("<HHIIIHH", 0x14C, 1, 0, psym, 1, 0, 0)
+            sec = b".text\0\0\0" + struct.pack(
+                "<IIIIIIHHI", 0, 0, len(body), raw, prel, 0, 0xFFFF, 0, 0x60000020 | binfmt.SCN_LNK_NRELOC_OVFL
+            )
+            sym = b"_f\0\0\0\0\0\0" + struct.pack("<IhHBB", 0, 1, 0x20, 2, 0)
+            ovfl.write_bytes(hdr + sec + body + relocs + sym + struct.pack("<I", 4))
+            parsed = binfmt.parse_coff(ovfl)
+            self.assertEqual(parsed.sections[1].relocs, [(2, 0, 6), (8, 0, 20)])
+
+    def test_compare_rejects_overlapping_oob_and_unknown_relocs_and_rolls_back_partial_failure(self):
+        address = 0x401000
+        raw = b"\xb8\x00\x20\x40\x00\xb8\x00\x30\x40\x00\xc3"
+        checker = decomp.Checker.__new__(decomp.Checker)
+        checker.retail = {address: decomp.RetailFunction(address, len(raw), "f")}
+        checker.discovered, checker.witness, checker.implied_by = {}, {}, {}
+        checker.image = SimpleNamespace(
+            read=lambda a, n: raw[a - address:a - address + n],
+            u32=lambda a: int.from_bytes(raw[a - address:a - address + 4], "little"),
+        )
+        # Overlapping relocations must be rejected before byte comparison
+        ov = Coff(Path("a.obj"), {1: Section(1, ".text", SCN_CNT_CODE, b"\xb8\0\0\0\0\xb8\0\0\0\0\xc3",
+                                             [(1, 0, decomp.REL_DIR32), (3, 0, decomp.REL_DIR32)])}, {})
+        self.assertFalse(checker.compare(ov, 1, address, {})[2])
+        # Out-of-bounds relocation
+        oob = Coff(Path("a.obj"), {1: Section(1, ".text", SCN_CNT_CODE, b"\xb8\0\0\0\0\xb8\0\0\0\0\xc3",
+                                              [(9, 0, decomp.REL_DIR32)])}, {})
+        self.assertFalse(checker.compare(oob, 1, address, {})[2])
+        # Unknown relocation type
+        unk = Coff(Path("a.obj"), {1: Section(1, ".text", SCN_CNT_CODE, b"\xb8\0\0\0\0\xb8\0\0\0\0\xc3",
+                                              [(1, 0, 0x99)])}, {})
+        self.assertFalse(checker.compare(unk, 1, address, {})[2])
+        # Partial failure: reloc #1 discovers _good, reloc #2 fails placed check -> _good must be rolled back
+        partial = Coff(
+            Path("a.obj"),
+            {1: Section(1, ".text", SCN_CNT_CODE, b"\xb8\0\0\0\0\xb8\0\0\0\0\xc3",
+                        [(1, 0, decomp.REL_DIR32), (6, 1, decomp.REL_DIR32)])},
+            {0: Symbol(0, "_good", 0, 0, 0, SYM_EXTERNAL, b""),
+             1: Symbol(1, "_bad", 0, 0, 0, SYM_EXTERNAL, b"")},
+        )
+        _diff, notes, ok = checker.compare(partial, 1, address, {"_bad": 0x409999})
+        self.assertFalse(ok)
+        self.assertTrue(notes)
+        self.assertEqual(checker.discovered, {})
+        self.assertEqual(checker.witness, {})
+        self.assertEqual(checker.implied_by, {})
+
+    def test_pooled_literal_slicing_writability_and_consistency(self):
+        checker = decomp.Checker.__new__(decomp.Checker)
+        checker.discovered, checker.witness, checker.implied_by = {}, {}, {}
+        mem = {0x5E0000: b"\x00\x00\x80\x3f", 0x5E0010: b"\x00\x00\x80\x3f", 0x620000: b"\x00\x00\x80\x3f"}
+        checker.image = SimpleNamespace(
+            read=lambda va, n: mem.get(va, b"")[:n] if va in mem else None,
+            is_writable=lambda va: va >= 0x600000,
+        )
+        coff = Coff(
+            Path("Lit.obj"),
+            {1: Section(1, ".rdata", 0, b"\xaa\xbb\x00\x00\x80\x3f", [])},
+            {0: Symbol(0, "__real@4@3fff8000000000000000", 2, 1, 0, SYM_EXTERNAL, b"")},
+        )
+        # Reject writable target for __real@
+        self.assertIn("writable", str(checker.check_target(coff, coff.symbols[0], 0x620000, 0x401000, 2, {})))
+        # Match sliced bytes at first read-only address
+        self.assertIs(checker.check_target(coff, coff.symbols[0], 0x5E0000, 0x401000, 2, {}), True)
+        # Reject second distinct address for the same COFF literal symbol
+        self.assertIn("previously matched", str(checker.check_target(coff, coff.symbols[0], 0x5E0010, 0x401000, 2, {})))
+
+    def test_bidirectional_proven_library_blocks_unpinned_symbol_aliasing_proven_address(self):
+        checker = decomp.Checker.__new__(decomp.Checker)
+        checker.discovered, checker.witness, checker.implied_by = {}, {}, {}
+        sym = Symbol(0, "_sqrt", 0, 0, 0x20, SYM_EXTERNAL, b"")
+        verdict = checker.check_target(SimpleNamespace(path=Path("a.obj")), sym, 0x0055DCB0, 0x401000, 1, {})
+        self.assertIsNot(verdict, True)
+        self.assertIn("__CIasin", str(verdict))
+        # _stricmp must not bind to __mbsicmp
+        sym2 = Symbol(0, "_stricmp", 0, 0, 0x20, SYM_EXTERNAL, b"")
+        verdict2 = checker.check_target(SimpleNamespace(path=Path("a.obj")), sym2, 0x0055F8A1, 0x401000, 1, {})
+        self.assertIsNot(verdict2, True)
+        self.assertIn("00568390", str(verdict2))
+
+    def test_unplaced_annotation_at_icf_folded_address_is_not_hidden(self):
+        source = decomp.ROOT / "src/Folded.cpp"
+        coff = Coff(
+            Path("Folded.obj"),
+            {1: Section(1, ".text", SCN_CNT_CODE, b"\xc3", [])},
+            {0: Symbol(0, "_Present", 0, 1, 0x20, SYM_EXTERNAL, b"")},
+        )
+        checker = decomp.Checker.__new__(decomp.Checker)
+        checker.discovered, checker.witness, checker.implied_by = {}, {}, {}
+        checker.retail = {0x401000: decomp.RetailFunction(0x401000, 1, "Present")}
+        checker.image = SimpleNamespace(read=lambda va, n: b"\xc3"[:n], u32=lambda va: 0, imports={})
+        marks = [
+            decomp.Annotation(0x401000, source, 10, "Present", "_Present", 0),
+            decomp.Annotation(0x401000, source, 20, "MissingAlias", "_MissingAlias", 0),
+        ]
+        with patch.object(decomp, "annotations", return_value=marks), \
+                patch.object(decomp, "Checker", return_value=checker), \
+                patch.object(decomp, "sources", return_value=[source]), \
+                patch.object(decomp, "parse_coff", return_value=coff), \
+                patch.object(decomp, "demangle", return_value={}), \
+                patch.object(decomp, "check_vtables", return_value=[]):
+            results, _ = decomp.check({source: coff.path})
+        statuses = {(r.symbol, r.status) for r in results}
+        self.assertEqual(statuses, {("_Present", "match"), ("_MissingAlias", "unplaced")})
+
+    def test_score_excludes_verified_thunks_from_matched_numerator_and_ordinal_check_rejects_wrong_dll(self):
+        f = decomp.RetailFunction
+        retail = {0x0055D5E0: f(0x0055D5E0, 6, "DirectSoundCreate8"), 0x00401000: f(0x00401000, 16, "GameFn")}
+        thunks = [(0x0055D5E0, "DirectSoundCreate8", True)]
+        results = [
+            decomp.FunctionResult(0x0055D5E0, "_DirectSoundCreate8@12", "src/a.cpp", "match", 6),
+            decomp.FunctionResult(0x00401000, "_GameFn", "src/a.cpp", "match", 16),
+        ]
+        s = decomp.score(results, retail, thunks)
+        self.assertEqual((s["matchedFunctions"], s["gameFunctions"]), (1, 1))
+        # Wrong ordinal/DLL rejected against real config/link-thunks.txt
+        bad_img = SimpleNamespace(
+            read=lambda va, n: b"\xff\x25\x00\x80\x5d\x00"[:n] if va == 0x0055D5E0 else b"\0" * n,
+            imports={0x005D8000: "BOGUS.dll!#99"},
+        )
+        got = decomp.import_thunks(bad_img, {0x0055D5E0: f(0x0055D5E0, 6, "DirectSoundCreate8")})
+        self.assertIn((0x0055D5E0, "DirectSoundCreate8", False), got)
+        self.assertTrue(all(not ok for _, _, ok in got))
+
+    def test_missing_classes_tsv_fails_when_vtables_compiled_and_patch_bounds_checked(self):
+        with tempfile.TemporaryDirectory() as d:
+            cfg = Path(d) / "cfg"
+            cfg.mkdir()
+            coff = Coff(
+                Path("V.obj"),
+                {1: Section(1, ".rdata", 0, b"\0\0\0\0", [(0, 1, decomp.REL_DIR32)])},
+                {0: Symbol(0, "??_7Foo@@6B@", 0, 1, 0, SYM_EXTERNAL, b""),
+                 1: Symbol(1, "?m@Foo@@UAEXXZ", 0, 0, 0x20, SYM_EXTERNAL, b"")},
+            )
+            checker = SimpleNamespace(discovered={}, witness={}, implied_by={})
+            with patch.object(decomp, "CONFIG", cfg):
+                with self.assertRaisesRegex(SystemExit, "missing while compiled objects define virtual tables"):
+                    decomp.check_vtables({Path("src/V.cpp"): coff}, {"??_7Foo@@6B@": "const Foo::`vftable'"}, {}, checker)
+
+            obj, src = Path(d) / "a.obj", Path(d) / "a.cpp"
+            ObjectPatches.write_object(obj, b"\x90\xc3")
+            bad_patch = decomp.ObjectPatch("a.cpp", "_f", 1, b"\xc3\x90", b"\x90\x90", "oob")
+            with self.assertRaisesRegex(SystemExit, "out of section bounds"):
+                decomp.apply_object_patches(src, obj, [bad_patch])
+
+    def test_ordinal_thunk_fails_without_pins_and_named_cannot_bypass_ordinal_pin(self):
+        f = decomp.RetailFunction
+        ord_img = SimpleNamespace(
+            read=lambda va, n: b"\xff\x25\x00\x80\x5d\x00"[:n] if va == 0x0055D5E0 else b"\0" * n,
+            imports={0x005D8000: "DSOUND.dll!#11"},
+        )
+        with tempfile.TemporaryDirectory() as d:
+            cfg = Path(d)
+            with patch.object(decomp, "CONFIG", cfg):
+                # Missing link-thunks.txt must fail ordinal thunks rather than silently passing
+                got = decomp.import_thunks(ord_img, {0x0055D5E0: f(0x0055D5E0, 6, "DirectSoundCreate8")})
+                self.assertEqual(got, [(0x0055D5E0, "DirectSoundCreate8", False)])
+        # Named import contradicting an ordinal pin in real config/link-thunks.txt must fail
+        named_img = SimpleNamespace(
+            read=lambda va, n: b"\xff\x25\x00\x80\x5d\x00"[:n] if va == 0x0055D5E0 else b"\0" * n,
+            imports={0x005D8000: "DSOUND.dll!DirectSoundCreate8"},
+        )
+        got2 = decomp.import_thunks(named_img, {0x0055D5E0: f(0x0055D5E0, 6, "DirectSoundCreate8")})
+        self.assertIn((0x0055D5E0, "DirectSoundCreate8", False), got2)
+        self.assertTrue(all(not ok for _, _, ok in got2))
+
+    def test_proven_library_rejects_local_def_and_non_comdat_duplicates_fail(self):
+        checker = decomp.Checker.__new__(decomp.Checker)
+        checker.discovered, checker.witness, checker.implied_by = {}, {}, {}
+        local_sym = Symbol(0, "__CIasin", 0, 1, 0x20, SYM_EXTERNAL, b"")
+        v = checker.check_target(SimpleNamespace(path=Path("a.obj")), local_sym, 0x0055DCB0, 0x401000, 2, {})
+        self.assertIsNot(v, True)
+        self.assertIn("locally defined", str(v))
+        ext_sym = Symbol(0, "__CIasin", 0, 0, 0x20, SYM_EXTERNAL, b"")
+        v2 = checker.check_target(SimpleNamespace(path=Path("a.obj")), ext_sym, 0x0055DCB0, 0x401000, 2, {"__CIasin": 0x402000})
+        self.assertIsNot(v2, True)
+        self.assertIn("annotated at", str(v2))
+
+        # Two non-COMDAT objects defining the same external symbol must fail rather than pick best copy
+        s1, s2 = decomp.ROOT / "src/DupA.cpp", decomp.ROOT / "src/DupB.cpp"
+        c1 = Coff(Path("DupA.obj"), {1: Section(1, ".text", SCN_CNT_CODE, b"\xc3", [])},
+                  {0: Symbol(0, "_DupFn", 0, 1, 0x20, SYM_EXTERNAL, b"")})
+        c2 = Coff(Path("DupB.obj"), {1: Section(1, ".text", SCN_CNT_CODE, b"\x90", [])},
+                  {0: Symbol(0, "_DupFn", 0, 1, 0x20, SYM_EXTERNAL, b"")})
+        chk = decomp.Checker.__new__(decomp.Checker)
+        chk.discovered, chk.witness, chk.implied_by = {}, {}, {}
+        chk.retail = {0x401000: decomp.RetailFunction(0x401000, 1, "DupFn")}
+        chk.image = SimpleNamespace(read=lambda va, n: b"\xc3"[:n], u32=lambda va: 0, imports={})
+        marks = [
+            decomp.Annotation(0x401000, s1, 1, "DupFn", "_DupFn", 0),
+            decomp.Annotation(0x401000, s2, 1, "DupFn", "_DupFn", 0),
+        ]
+        with patch.object(decomp, "annotations", return_value=marks), \
+                patch.object(decomp, "Checker", return_value=chk), \
+                patch.object(decomp, "sources", return_value=[s1, s2]), \
+                patch.object(decomp, "parse_coff", side_effect=lambda p: c1 if p == c1.path else c2), \
+                patch.object(decomp, "demangle", return_value={}), \
+                patch.object(decomp, "check_vtables", return_value=[]):
+            results, _ = decomp.check({s1: c1.path, s2: c2.path})
+        self.assertTrue(any(r.status != "match" and "duplicate non-COMDAT" in " ".join(r.notes) for r in results), results)
+
+    def test_failed_vtable_rolls_back_discovered_and_ambiguous_classes_fail(self):
+        with tempfile.TemporaryDirectory() as d:
+            cfg = Path(d)
+            (cfg / "classes.tsv").write_text(
+                "class\tsubobjectOffset\tvftable\tslots\tbases\n"
+                "CFoo\t0x0\t0x005d8000\t2\t\n"
+                "CAmbig\t0x0\t0x005d8100\t1\t\n"
+                "CAmbig\t0x0\t0x005d8200\t1\t\n"
+            )
+            coff = Coff(
+                Path("Foo.obj"),
+                {1: Section(1, ".rdata", 0, b"\0" * 8, [(0, 1, decomp.REL_DIR32), (4, 2, decomp.REL_DIR32)])},
+                {0: Symbol(0, "??_7CFoo@@6B@", 0, 1, 0, SYM_EXTERNAL, b""),
+                 1: Symbol(1, "?Good@CFoo@@UAEXXZ", 0, 0, 0x20, SYM_EXTERNAL, b""),
+                 2: Symbol(2, "__purecall_fake", 0, 0, 0x20, SYM_EXTERNAL, b"")},
+            )
+            chk = decomp.Checker.__new__(decomp.Checker)
+            chk.discovered, chk.witness, chk.implied_by, chk.literal_targets = {}, {}, {}, {}
+            chk.image = SimpleNamespace(u32=lambda va: 0x401000 if va == 0x5d8000 else 0x55df1f, imports={})
+            with patch.object(decomp, "CONFIG", cfg):
+                out = decomp.check_vtables(
+                    {Path("src/Foo.cpp"): coff},
+                    {"??_7CFoo@@6B@": "const CFoo::`vftable'"},
+                    {"__purecall_fake": 0x409999},
+                    chk,
+                )
+            self.assertTrue(any("ambiguous classes.tsv" in v for _, v in out), out)
+            self.assertTrue(any("CFoo" in k and v != "match" for k, v in out), out)
+            # Failed vtable must NOT have leaked ?Good@CFoo@@UAEXXZ or ??_7CFoo@@6B@ into discovered!
+            self.assertNotIn("?Good@CFoo@@UAEXXZ", chk.discovered)
+            self.assertNotIn("??_7CFoo@@6B@", chk.discovered)
+
+    def test_active_public_exclusions_empty_in_full_tree_and_exact_when_excluded_absent(self):
+        manifest = json.loads((decomp.CONFIG / "public-exclusions.json").read_text())
+        present = [s for s in manifest["sources"] if (decomp.ROOT / s).exists()]
+        ef, ev = decomp.active_public_exclusions()
+        if len(present) == len(manifest["sources"]):
+            self.assertEqual((ef, ev), (set(), set()))
+        elif len(present) == 0:
+            self.assertEqual(len(ef), 33)
+            self.assertEqual(ev, {("CDXBitmapFont", 0), ("CWaveSoundRead", 0)})
+        else:
+            self.fail(f"unexpected partial public-exclusion sources in checkout: {present}")
+        with tempfile.TemporaryDirectory() as d:
+            tmp_pub = Path(d) / "pub"
+            (tmp_pub / "config").mkdir(parents=True)
+            (tmp_pub / "config" / "public-exclusions.json").write_bytes(
+                (decomp.CONFIG / "public-exclusions.json").read_bytes()
+            )
+            ef_pub, ev_pub = decomp.active_public_exclusions(tmp_pub)
+            self.assertEqual(len(ef_pub), 33)
+            self.assertEqual(ev_pub, {("CDXBitmapFont", 0), ("CWaveSoundRead", 0)})
+            tmp_full = Path(d) / "full"
+            (tmp_full / "config").mkdir(parents=True)
+            (tmp_full / "config" / "public-exclusions.json").write_bytes(
+                (decomp.CONFIG / "public-exclusions.json").read_bytes()
+            )
+            for rel in manifest["sources"]:
+                p = tmp_full / rel
+                p.parent.mkdir(parents=True, exist_ok=True)
+                p.write_text("// stub\n")
+            self.assertEqual(decomp.active_public_exclusions(tmp_full), (set(), set()))
+            # Partial missing subset (deleting 1 excluded file in working tree) MUST fail loudly!
+            (tmp_full / manifest["sources"][0]).unlink()
+            with self.assertRaisesRegex(SystemExit, "incomplete public-exclusion"):
+                decomp.active_public_exclusions(tmp_full)
+
+    def test_unannotated_proven_lib_local_def_and_nonzero_offset_non_comdat_dup_fail(self):
+        s1, s2 = decomp.ROOT / "src/a.cpp", decomp.ROOT / "src/b.cpp"
+        # a.obj defines _DupFn at offset 0 (annotated); b.obj defines _DupFn at offset 4 (non-COMDAT!) AND locally defines _malloc (proven lib)!
+        c1 = Coff(
+            Path("a.obj"),
+            {1: Section(1, ".text", SCN_CNT_CODE, b"\xc3", [])},
+            {0: Symbol(0, "_DupFn", 0, 1, 0x20, SYM_EXTERNAL, b""),
+             1: Symbol(1, "_UnannotDup", 0, 1, 0x20, SYM_EXTERNAL, b"")},
+        )
+        c2 = Coff(
+            Path("b.obj"),
+            {1: Section(1, ".text", SCN_CNT_CODE, b"\x90\x90\x90\x90\xc3", [])},
+            {0: Symbol(0, "_DupFn", 4, 1, 0x20, SYM_EXTERNAL, b""),
+             1: Symbol(1, "_floor", 0, 1, 0x20, SYM_EXTERNAL, b""),
+             2: Symbol(2, "_UnannotDup", 0, 1, 0x20, SYM_EXTERNAL, b"")},
+        )
+        chk = decomp.Checker.__new__(decomp.Checker)
+        chk.discovered, chk.witness, chk.implied_by, chk.literal_targets, chk.unvisited_vtables = {}, {}, {}, {}, []
+        chk.retail = {0x401000: decomp.RetailFunction(0x401000, 1, "DupFn")}
+        chk.image = SimpleNamespace(read=lambda va, n: b"\xc3"[:n], u32=lambda va: 0, imports={})
+        marks = [decomp.Annotation(0x401000, s1, 1, "DupFn", "_DupFn", 0)]
+        with patch.object(decomp, "annotations", return_value=marks), \
+                patch.object(decomp, "Checker", return_value=chk), \
+                patch.object(decomp, "sources", return_value=[s1, s2]), \
+                patch.object(decomp, "parse_coff", side_effect=lambda p: c1 if p == c1.path else c2), \
+                patch.object(decomp, "demangle", return_value={}), \
+                patch.object(decomp, "check_vtables", return_value=[]):
+            results, _ = decomp.check({s1: c1.path, s2: c2.path})
+        self.assertTrue(any(r.symbol == "_DupFn" and r.status != "match" and "duplicate non-COMDAT" in " ".join(r.notes) for r in results), results)
+        self.assertTrue(any(r.symbol == "_UnannotDup" and r.status != "match" and "duplicate non-COMDAT" in " ".join(r.notes) for r in results), results)
+        self.assertTrue(any(r.symbol == "_floor" and r.status != "match" and "proven library entry" in " ".join(r.notes) for r in results), results)
+
+    def test_import_thunks_reconciles_missing_pin_and_unlisted_ff25_thunk(self):
+        with tempfile.TemporaryDirectory() as d:
+            cfg = Path(d)
+            (cfg / "link-thunks.txt").write_text("_DirectSoundCreate8@12\tDSOUND.dll\t#11\n_compress\tzlib.dll\t#9\n")
+            a1, a2 = decomp.IMPORT_THUNKS[0], decomp.IMPORT_THUNKS[0] + 6
+            iat1, iat2 = 0x5d8000, 0x5d8004
+            mem = {
+                a1: b"\xff\x25" + iat1.to_bytes(4, "little"),
+                a2: b"\xff\x25" + iat2.to_bytes(4, "little"),
+            }
+            img = SimpleNamespace(
+                read=lambda va, n: mem.get(va),
+                imports={iat1: "DSOUND.dll!#11", iat2: "zlib.dll!#9"},
+            )
+            # Dropping a2 from retail table MUST flag BOTH missing_thunk:compress AND unlisted_thunk@a2!
+            retail_missing = {a1: decomp.RetailFunction(a1, 6, "DirectSoundCreate8")}
+            with patch.object(decomp, "CONFIG", cfg):
+                out = decomp.import_thunks(img, retail_missing)
+            self.assertTrue(any(not ok and name == "missing_thunk:compress" for _, name, ok in out), out)
+            self.assertTrue(any(not ok and name.startswith("unlisted_thunk@") for _, name, ok in out), out)
+
+    def test_full_check_fails_on_missing_function_or_failed_thunk_unless_allow_mismatch(self):
+        import contextlib
+        import io
+        rf = decomp.RetailFunction
+        retail = {
+            0x00401000: rf(0x00401000, 16, "PresentFn"),
+            0x00401010: rf(0x00401010, 16, "MissingFn"),
+        }
+        chk = SimpleNamespace(
+            retail=retail,
+            image=SimpleNamespace(read=lambda va, n: b"\0" * n, imports={}),
+            vtables=[],
+            unvisited_vtables=[],
+            discovered={},
+            witness={},
+        )
+        res = [decomp.FunctionResult(0x00401000, "_PresentFn", "src/a.cpp", "match", 16)]
+        fake_src = decomp.ROOT / "src/a.cpp"
+        with patch.object(decomp, "sources", return_value=[fake_src]), \
+                patch.object(decomp, "build", return_value={fake_src: Path("build/a.obj")}), \
+                patch.object(decomp, "check", return_value=(res, chk)), \
+                patch.object(decomp, "import_thunks", return_value=[]), \
+                patch.object(decomp, "active_public_exclusions", return_value=(set(), set())), \
+                contextlib.redirect_stdout(io.StringIO()):
+            with self.assertRaisesRegex(SystemExit, "missing/unannotated"):
+                decomp.main(["check"])
+            decomp.main(["check", "--allow-mismatch"])
+            decomp.main(["check", str(fake_src)])
+        # Failed import thunk must also fail even when all game functions match.
+        res_all = res + [decomp.FunctionResult(0x00401010, "_MissingFn", "src/a.cpp", "match", 16)]
+        with patch.object(decomp, "sources", return_value=[fake_src]), \
+                patch.object(decomp, "build", return_value={fake_src: Path("build/a.obj")}), \
+                patch.object(decomp, "check", return_value=(res_all, chk)), \
+                patch.object(decomp, "import_thunks", return_value=[(0x0055D5E0, "DirectSoundCreate8", False)]), \
+                patch.object(decomp, "active_public_exclusions", return_value=(set(), set())), \
+                contextlib.redirect_stdout(io.StringIO()):
+            with self.assertRaisesRegex(SystemExit, "failed import thunk"):
+                decomp.main(["check"])
+            decomp.main(["check", "--allow-mismatch"])
+
+
+if __name__ == "__main__":
+    unittest.main()

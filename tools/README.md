@@ -1,51 +1,76 @@
 # Matching tools
 
 Status: active reference
-Last updated: 2026-11-06
+Last updated: 2026-12-14
 Summary: what each tool in this folder is for, what it reads and writes, and its limits.
 
-Every tool reads its inputs from the environment variables in the top-level README ("Reproducing the match") and
-writes under this checkout's ignored `build/`, `src/data/` and `local-data/` folders, the Wine prefix, and the
-system's temporary folder (`BEA_TMP` for `icfsim.py`). Four commands change a tracked file: `decomp.py score` rewrites
-`docs/SCORE.md`, `objmap.py` rewrites `config/objects.tsv`, `rtti.py` rewrites `config/classes.tsv`, and
-`witness_scan.py` edits one file under `src/` while it runs and restores it afterwards. `equiv.py` also reads `BEA_MAIN`
-and `BEA_NAME_TABLE` (see the top-level README). Each script's docstring gives its full usage; each `*_tests.py` is its
-unit tests.
+Run commands from the repository root. [Reproducing the match](../README.md#reproducing-the-match) lists the
+inputs and environment variables. Routine builds write to ignored `build/`, `src/data/` and `local-data/` folders,
+the Wine prefix and temporary storage. Check `git status --short` before and after commands that change tracked files.
+
+| Command | Files changed |
+| --- | --- |
+| `decomp.py score` | Rewrites `docs/SCORE.md`. It also replaces `build/matched.tsv` and `build/discovered.json`. |
+| `objmap.py` | Rewrites `config/objects.tsv`. |
+| `rtti.py` | Rewrites `config/classes.tsv` when run without a class name. Pass a class name to print its tables instead. |
+| `witness_scan.py` | A sweep with nonzero `k` temporarily edits one source file. Use `--state-only` to leave it untouched. |
 
 ## The unit tests
 
     python3 -m unittest discover -p '*_tests.py' -s tools     # from the repository root
 
-These need no game, compiler or SDK. On a tree without those inputs, 9 tests skip, and that is expected: 2 need the
-Visual C++ 6 toolchain, 2 need the retail executable, 1 module needs Unicorn (`requirements.txt`) and 4 cover research
-scanners that are not published. A skip is not a failure; `OK (skipped=9)` is the usual result here. One module runs
-alone as `python3 -m unittest tools.decomp_tests`, for example. The tools that demangle names (`decomp.py check` and
-`score`, and `rtti.py`) need `llvm-undname` from the LLVM package and stop with its name when it is missing.
+These run without the game, compiler or SDK. Expect nine skips on a fresh clone without those inputs or Unicorn.
+Two tests need Visual C++ 6, two need the retail executable, one module needs Unicorn and four cover unpublished
+research scanners. Add `-v` to see each reason and report which checks ran. To run just one module, use
+`python3 -m unittest tools.decomp_tests`.
 
 ## The match
 
     python3 tools/decomp.py check [src/File.cpp ...] [-v]   # compile and compare
     python3 tools/decomp.py diff 0x004a2a20                 # side-by-side disassembly against retail
     python3 tools/decomp.py dis 0x004a2a20                  # retail disassembly with callee names and import slots
-    python3 tools/decomp.py score                           # full check; rewrites docs/SCORE.md
     python3 tools/decomp.py build                           # compile every source into build/ without comparing
 
-- `decomp.py`: compiles each source with the pinned Visual C++ 6 under Wine and compares every annotated function's
-  COMDAT section with the retail bytes at its address; its docstring states the matching rules. `binfmt.py` reads the
-  COFF objects and the PE image.
-- `equiv.py ADDRESS`: a bounded differential test of one function in an emulator (needs Unicorn,
-  `requirements.txt`). Both bodies run at the retail address; exit 0/1/2 = sampled agreement, difference,
-  inconclusive. It is a falsifier, not an equivalence proof: unobserved branches, faulting runs and unresolved
-  dependencies cannot pass, and its call boundaries are a stub model. `tools/tests/inline_budget.cpp` is a small
-  fixture that shows the compiler's per-function inline budget; its header comment says how to build it, and
-  `notes/compiler-findings.md` records what was measured.
-- `witness_scan.py`: header-count witnesses (CGame::DrawDebugStuff, CD3DApplication::BuildDeviceList, the CPDTimeline rows,
-  CFEPGoodies::Render, CDamageTexture::Load), functions whose bytes depend on how many declarations precede them in
-  their translation unit, and the window in which each still matches.
+`decomp.py check` compares compiled function sections and relocations with retail. `binfmt.py` reads the COFF
+objects and PE image. Run `check` without file arguments for headers or shared declarations. Only a full check
+reports unplaced header annotations. Even on exit zero, read the function rows, virtual tables and conflicts.
+For a full comparison that also writes the score, see [Reproducing the match](../README.md#reproducing-the-match).
+
+### Checking a header-defined function
+
+`equiv.py` searches for the literal address annotation in `.c` and `.cpp` files. If only a header has it, find
+the address and symbol in [matched.tsv](../docs/check/matched.tsv) and use the `source` column to select the
+translation unit. For example, `src/DebugText.h` annotates `0x00472240` and `src/UnitAI.cpp` emits it.
+
+    python3 tools/decomp.py diff 0x00472240 src/UnitAI.cpp
+    python3 tools/equiv.py 0x00472240 --file src/UnitAI.cpp
+
+`--file` selects the file to compile. If several symbols share an address, `equiv.py` uses the first result at
+that address in the file. Check the reported symbol. Both commands need the matching inputs, `llvm-undname`
+and GNU `objdump`. The emulator also needs Unicorn (`python3 -m pip install -r requirements.txt`).
+
+Read the printed verdict. `NO DIFFERENCE OBSERVED` (0) covers only sampled trials under the emulator's bounded
+stub model. `DIVERGES` (1) reports a difference and `INCONCLUSIVE` (2) leaves the question open. Setup errors
+can also exit 1 or 2 before any trial. A sampled agreement cannot prove equivalence.
+
+### Checking declaration counts
+
+    python3 tools/witness_scan.py . dds --state-only
+
+This checks `CGame::DrawDebugStuff` at the current declaration count. A sweep varies the number of declarations
+before a chosen function, then restores the source. Run only one scan per checkout. An include needs room on the
+next line for the probe. Repeat older include-based sweeps because a probe on the directive itself can be ignored.
+
+A completed scan exits 0 if at least one `k` passes and 1 if none pass. Each passing `k` needs a witness function
+and matching results for all reported witness rows. A checker error or missing witness stops the scan with exit 2.
+Keep raw diagnostics local.
+
+The fixture `tools/tests/inline_budget.cpp` shows the compiler's per-function inline budget. Its header gives
+build instructions. The [compiler notes](../notes/compiler-findings.md) record the measurement.
 
 ## The link
 
-    python3 tools/link.py && python3 tools/linkcmp.py local-data/link/BEA.exe
+    python3 tools/link.py     # runs linkcmp.py on the result by default
 
 - `link.py`: links the compiled objects into a candidate `BEA.exe` with the pinned linker, in retail's object and
   library-member order (`config/link-objects.txt`, `config/link-library-order.txt`); refuses a changed input

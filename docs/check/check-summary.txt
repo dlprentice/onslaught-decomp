@@ -1,14 +1,14 @@
 Check summary
 
-Derived, by the export that published this tree, from the full log of `python3 tools/decomp.py score` run from this
-tree's export. The full log is not published; docs/check/README.md gives its SHA-256. Only the score line is copied
-from it verbatim.
+Derived from the log of `python3 tools/decomp.py score`. See docs/check/README.md for the origin of the
+measured run and the SHA-256 of its unpublished log. Only the score line is copied verbatim.
 
 Score: {"gameFunctions": 5482, "gameBytes": 1367287, "funclets": 1185, "funcletBytes": 19169, "matchedFunctions": 5449, "matchedBytes": 1359136, "attempted": 5449, "importThunks": 32, "buildConcessions": 0}
 Function symbols: 5639 (by kind: match 5639)
 Virtual tables: 888 (by result: match 888)
+Symbol conflicts: 0
 Build concessions: 0
-Compiler warnings: 52 (their lines name build paths and are not published)
+Compiler warnings: 51 (their lines name build paths and are not published)
 Compiler errors: 0
 Other log lines: 0 (not listed)
 Exit status: 0

@@ -1,0 +1,59 @@
+{
+  "sources": [
+    "src/DXFont.cpp",
+    "src/wavread.cpp",
+    "src/dxutil.cpp",
+    "src/d3dutil.cpp",
+    "src/splinebasis.c"
+  ],
+  "replacedHeaders": [
+    "src/WavRead.h"
+  ],
+  "vtables": [
+    {
+      "class": "CDXBitmapFont",
+      "offset": "0x0",
+      "source": "src/DXFont.cpp"
+    },
+    {
+      "class": "CWaveSoundRead",
+      "offset": "0x0",
+      "source": "src/wavread.cpp"
+    }
+  ],
+  "functions": [
+    {"address": "0x00505210", "source": "src/wavread.cpp", "name": "ReadMMIO"},
+    {"address": "0x005053d0", "source": "src/wavread.cpp", "name": "WaveReadFile"},
+    {"address": "0x005054a0", "source": "src/wavread.cpp", "name": "CWaveSoundRead__ctor"},
+    {"address": "0x005054b0", "source": "src/wavread.cpp", "name": "CWaveSoundRead__HasFormat"},
+    {"address": "0x005054c0", "source": "src/wavread.cpp", "name": "CWaveSoundRead__GetSampleRate"},
+    {"address": "0x005054d0", "source": "src/wavread.cpp", "name": "CWaveSoundRead__GetChannels"},
+    {"address": "0x005054e0", "source": "src/wavread.cpp", "name": "CWaveSoundRead__scalar_deleting_dtor"},
+    {"address": "0x00505500", "source": "src/wavread.cpp", "name": "CWaveSoundRead__dtor"},
+    {"address": "0x00505570", "source": "src/wavread.cpp", "name": "CBaseWaveFileRead__dtor"},
+    {"address": "0x00505580", "source": "src/wavread.cpp", "name": "CBaseWaveFileRead__scalar_deleting_dtor"},
+    {"address": "0x005055b0", "source": "src/wavread.cpp", "name": "CWaveSoundRead__Open"},
+    {"address": "0x00505680", "source": "src/wavread.cpp", "name": "CWaveSoundRead__Read"},
+    {"address": "0x005056b0", "source": "src/wavread.cpp", "name": "CWaveSoundRead__Close"},
+    {"address": "0x0052c7e0", "source": "src/d3dutil.cpp", "name": "ZERO_FVECTOR__init"},
+    {"address": "0x0052c800", "source": "src/d3dutil.cpp", "name": "ID_FMATRIX__init"},
+    {"address": "0x0052c8d0", "source": "src/d3dutil.cpp", "name": "D3DUtil_SetDeviceCursor"},
+    {"address": "0x0052cc30", "source": "src/dxutil.cpp", "name": "ZERO_FVECTOR__init"},
+    {"address": "0x0052cc50", "source": "src/dxutil.cpp", "name": "ID_FMATRIX__init"},
+    {"address": "0x0052cd20", "source": "src/dxutil.cpp", "name": "DXUtil_Timer"},
+    {"address": "0x0053f640", "source": "src/DXFont.cpp", "name": "ZERO_FVECTOR__init"},
+    {"address": "0x0053f660", "source": "src/DXFont.cpp", "name": "ID_FMATRIX__init"},
+    {"address": "0x0053f730", "source": "src/DXFont.cpp", "name": "CDXBitmapFont__ctor"},
+    {"address": "0x0053f770", "source": "src/DXFont.cpp", "name": "CDXBitmapFont__dtor"},
+    {"address": "0x0053f7d0", "source": "src/DXFont.cpp", "name": "CDXBitmapFont__InitialiseAsSysFont"},
+    {"address": "0x0053f830", "source": "src/DXFont.cpp", "name": "CDXBitmapFont__InitialiseAsBitmapFont"},
+    {"address": "0x0053f880", "source": "src/DXFont.cpp", "name": "CDXBitmapFont__InitFromTexture"},
+    {"address": "0x0053fb00", "source": "src/DXFont.cpp", "name": "CDXBitmapFont__InitFromSysFont"},
+    {"address": "0x00540010", "source": "src/DXFont.cpp", "name": "CDXBitmapFont__DrawTextScaled"},
+    {"address": "0x00540640", "source": "src/DXFont.cpp", "name": "CDXBitmapFont__DrawTextA"},
+    {"address": "0x00540680", "source": "src/DXFont.cpp", "name": "CDXBitmapFont__GetTextExtent"},
+    {"address": "0x00540840", "source": "src/DXFont.cpp", "name": "CDXBitmapFont__Deserialize"},
+    {"address": "0x00540970", "source": "src/DXFont.cpp", "name": "CDXBitmapFont__IsValid"},
+    {"address": "0x00540990", "source": "src/DXFont.cpp", "name": "CDXBitmapDebugFont__RemapChar"}
+  ]
+}

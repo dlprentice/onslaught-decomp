@@ -3,7 +3,7 @@ address	bytes	tableName	symbol	demangled	source
 0x00401040	126	CMonitor__AddDeletionEvent	?AddDeletionEvent@CMonitor@@QAEXPAVCGenericActiveReader@@@Z	public: void __thiscall CMonitor::AddDeletionEvent(class CGenericActiveReader *)	src/Camera.cpp
 0x004010c0	31	ZERO_FVECTOR__init	_$E5	_$E5	src/actor.cpp
 0x004010e0	195	ID_FMATRIX__init	_$E8	_$E8	src/actor.cpp
-0x004011b0	42	iterator	??_H@YGXPAXIHP6EX0@Z@Z	void __stdcall `vector ctor iterator'(void *, unsigned int, int, void (__thiscall *)(void *))	src/actor.cpp
+0x004011b0	42	vector_ctor_iterator	??_H@YGXPAXIHP6EX0@Z@Z	void __stdcall `vector ctor iterator'(void *, unsigned int, int, void (__thiscall *)(void *))	src/actor.cpp
 0x004011e0	485	CActor__Init	?Init@CActor@@UAEXPAVCInitThing@@@Z	public: virtual void __thiscall CActor::Init(class CInitThing *)	src/actor.cpp
 0x004013d0	18	CActor__dtor	??1CActor@@UAE@XZ	public: virtual __thiscall CActor::~CActor(void)	src/actor.cpp
 0x004013f0	6	CThing__GetRenderColour	?GetRenderColour@CThing@@UAEKXZ	public: virtual unsigned long __thiscall CThing::GetRenderColour(void)	src/BuildingNamedMesh.cpp
@@ -136,7 +136,7 @@ address	bytes	tableName	symbol	demangled	source
 0x00404860	90	CAnimation__SetAnimMode	?SetAnimMode@CAnimation@@QAEHW4EAnimMode@@HH@Z	public: int __thiscall CAnimation::SetAnimMode(enum EAnimMode, int, int)	src/animation.cpp
 0x004048c0	33	CAnimation__GetRenderFrame	?GetRenderFrame@CAnimation@@QAEMXZ	public: float __thiscall CAnimation::GetRenderFrame(void)	src/animation.cpp
 0x004048f0	22	AnimModeLoops	?AnimModeLoops@@YAHW4EAnimMode@@@Z	int __cdecl AnimModeLoops(enum EAnimMode)	src/animation.cpp
-0x00404910	1	1__initorder	_$E21	_$E21	src/Atmospherics.cpp
+0x00404910	1	initorder_1	_$E21	_$E21	src/Atmospherics.cpp
 0x00404920	54	CAtmospherics__ctor	??0CAtmospherics@@QAE@XZ	public: __thiscall CAtmospherics::CAtmospherics(void)	src/Atmospherics.cpp
 0x00404960	49	CAtmospherics__dtor	??1CAtmospherics@@QAE@XZ	public: __thiscall CAtmospherics::~CAtmospherics(void)	src/Atmospherics.cpp
 0x004049a0	81	ListAtmospherics	?ListAtmospherics@@YAXPAD@Z	void __cdecl ListAtmospherics(char *)	src/Atmospherics.cpp
@@ -167,9 +167,9 @@ address	bytes	tableName	symbol	demangled	source
 0x00405930	3	CThing__GetRenderSelected	?GetRenderSelected@CCockpit@@UAEHXZ	public: virtual int __thiscall CCockpit::GetRenderSelected(void)	src/Cockpit.cpp
 0x00405930	3	CThing__GetRenderSelected	?GetRequiresPolyBucket@CCockpit@@UAEHXZ	public: virtual int __thiscall CCockpit::GetRequiresPolyBucket(void)	src/Cockpit.cpp
 0x00405930	3	CThing__GetRenderSelected	?GetSnowDensity@CCockpit@@UAEHXZ	public: virtual int __thiscall CCockpit::GetSnowDensity(void)	src/Cockpit.cpp
-0x00405930	3	CThing__GetRenderSelected	?Unknown10@CMCGillM@@UAEHXZ	public: virtual int __thiscall CMCGillM::Unknown10(void)	src/GillM.cpp
+0x00405930	3	CThing__GetRenderSelected	?AlignToGroundNormal@CMCGillM@@UAEHXZ	public: virtual int __thiscall CMCGillM::AlignToGroundNormal(void)	src/GillM.cpp
 0x00405930	3	CThing__GetRenderSelected	?Unknown83@CNormalSquad@@UAEHXZ	public: virtual int __thiscall CNormalSquad::Unknown83(void)	src/SquadNormal.cpp
-0x00405930	3	CThing__GetRenderSelected	?Unknown10@CMCThunderHead@@UAEHXZ	public: virtual int __thiscall CMCThunderHead::Unknown10(void)	src/ThunderHead.cpp
+0x00405930	3	CThing__GetRenderSelected	?AlignToGroundNormal@CMCThunderHead@@UAEHXZ	public: virtual int __thiscall CMCThunderHead::AlignToGroundNormal(void)	src/ThunderHead.cpp
 0x00405930	3	CThing__GetRenderSelected	?ClipToGround@CSubmarine@@UAEHXZ	public: virtual int __thiscall CSubmarine::ClipToGround(void)	src/WorldPhysicsManager.cpp
 0x00405930	3	CThing__GetRenderSelected	?GetRequiresPolyBucket@CInfantryUnit@@UAEHXZ	public: virtual int __thiscall CInfantryUnit::GetRequiresPolyBucket(void)	src/WorldPhysicsManager.cpp
 0x00405930	3	CThing__GetRenderSelected	?OnScanner@CMine@@UAEHXZ	public: virtual int __thiscall CMine::OnScanner(void)	src/WorldPhysicsManager.cpp
@@ -190,7 +190,7 @@ address	bytes	tableName	symbol	demangled	source
 0x004059c0	6	CCylinder__GetType	?GetType@CCylinder@@UAEHXZ	public: virtual int __thiscall CCylinder::GetType(void)	src/BattleEngine.cpp
 0x004059c0	6	CCylinder__GetType	?Unknown83@CRelaxedSquad@@UAEHXZ	public: virtual int __thiscall CRelaxedSquad::Unknown83(void)	src/WorldPhysicsManager.cpp
 0x004059d0	34	CGeneralVolume__scalar_deleting_dtor	??_GCGeneralVolume@@UAEPAXI@Z	public: virtual void * __thiscall CGeneralVolume::`scalar deleting dtor'(unsigned int)	src/BattleEngine.cpp
-0x00405a00	6	CMCMech__Unknown13	?Unknown13@CMCMech@@UAEHXZ	public: virtual int __thiscall CMCMech::Unknown13(void)	src/BattleEngine.cpp
+0x00405a00	6	CMCMech__GetStepPhaseLimit	?GetStepPhaseLimit@CMCMech@@UAEHXZ	public: virtual int __thiscall CMCMech::GetStepPhaseLimit(void)	src/BattleEngine.cpp
 0x00405a10	5	CMCBattleEngine__dtor	??1CMCBattleEngine@@UAE@XZ	public: virtual __thiscall CMCBattleEngine::~CMCBattleEngine(void)	src/BattleEngine.cpp
 0x00405a20	32	CRadarWarningReceiver__scalar_deleting_dtor	??_GCRadarWarningReceiver@@UAEPAXI@Z	public: virtual void * __thiscall CRadarWarningReceiver::`scalar deleting dtor'(unsigned int)	src/BattleEngine.cpp
 0x00405a40	822	CBattleEngine__dtor	??1CBattleEngine@@UAE@XZ	public: virtual __thiscall CBattleEngine::~CBattleEngine(void)	src/BattleEngine.cpp
@@ -469,7 +469,7 @@ address	bytes	tableName	symbol	demangled	source
 0x00415a90	11	CBoat__ClipToGround	?CanGoUnderWater@CFeature@@UAEHXZ	public: virtual int __thiscall CFeature::CanGoUnderWater(void)	src/feature.cpp
 0x00415aa0	31	ZERO_FVECTOR__init	_$E5	_$E5	src/BoatAI.cpp
 0x00415ac0	195	ID_FMATRIX__init	_$E8	_$E8	src/BoatAI.cpp
-0x00415b90	230	CBoatAI__Unknown8	?Unknown8@CBoatAI@@UAEXPAVCEvent@@@Z	public: virtual void __thiscall CBoatAI::Unknown8(class CEvent *)	src/BoatAI.cpp
+0x00415b90	230	CBoatAI__FollowWaypoints	?FollowWaypoints@CBoatAI@@UAEXPAVCEvent@@@Z	public: virtual void __thiscall CBoatAI::FollowWaypoints(class CEvent *)	src/BoatAI.cpp
 0x00415c80	31	ZERO_FVECTOR__init	_$E5	_$E5	src/BoatGuide.cpp
 0x00415ca0	195	ID_FMATRIX__init	_$E8	_$E8	src/BoatGuide.cpp
 0x00415d70	25	CBoatGuide__ctor	??0CBoatGuide@@QAE@PAVCUnit@@@Z	public: __thiscall CBoatGuide::CBoatGuide(class CUnit *)	src/BoatGuide.cpp
@@ -484,11 +484,11 @@ address	bytes	tableName	symbol	demangled	source
 0x004162e0	218	CBomber__Move	?Move@CBomber@@UAEXXZ	public: virtual void __thiscall CBomber::Move(void)	src/Bomber.cpp
 0x004163c0	31	ZERO_FVECTOR__init	_$E5	_$E5	src/BomberAI.cpp
 0x004163e0	195	ID_FMATRIX__init	_$E8	_$E8	src/BomberAI.cpp
-0x004164b0	218	CBomberAI__Unknown8	?Unknown8@CBomberAI@@UAEXPAVCEvent@@@Z	public: virtual void __thiscall CBomberAI::Unknown8(class CEvent *)	src/BomberAI.cpp
-0x004164b0	218	CBomberAI__Unknown8	?Unknown8@CPlaneAI@@UAEXPAVCEvent@@@Z	public: virtual void __thiscall CPlaneAI::Unknown8(class CEvent *)	src/PlaneAI.cpp
-0x004164b0	218	CBomberAI__Unknown8	?Unknown8@CSubmarineAI@@UAEXPAVCEvent@@@Z	public: virtual void __thiscall CSubmarineAI::Unknown8(class CEvent *)	src/SubmarineAI.cpp
-0x00416590	510	CBomberAI__Unknown9	?Unknown9@CBomberAI@@UAEXPAVCEvent@@@Z	public: virtual void __thiscall CBomberAI::Unknown9(class CEvent *)	src/BomberAI.cpp
-0x00416790	236	CBomberAI__Unknown3	?Unknown3@CBomberAI@@UAEMXZ	public: virtual float __thiscall CBomberAI::Unknown3(void)	src/BomberAI.cpp
+0x004164b0	218	CBomberAI__FollowWaypoints	?FollowWaypoints@CBomberAI@@UAEXPAVCEvent@@@Z	public: virtual void __thiscall CBomberAI::FollowWaypoints(class CEvent *)	src/BomberAI.cpp
+0x004164b0	218	CBomberAI__FollowWaypoints	?FollowWaypoints@CPlaneAI@@UAEXPAVCEvent@@@Z	public: virtual void __thiscall CPlaneAI::FollowWaypoints(class CEvent *)	src/PlaneAI.cpp
+0x004164b0	218	CBomberAI__FollowWaypoints	?FollowWaypoints@CSubmarineAI@@UAEXPAVCEvent@@@Z	public: virtual void __thiscall CSubmarineAI::FollowWaypoints(class CEvent *)	src/SubmarineAI.cpp
+0x00416590	510	CBomberAI__Fight	?Fight@CBomberAI@@UAEXPAVCEvent@@@Z	public: virtual void __thiscall CBomberAI::Fight(class CEvent *)	src/BomberAI.cpp
+0x00416790	236	CBomberAI__FireAtTarget	?FireAtTarget@CBomberAI@@UAEMXZ	public: virtual float __thiscall CBomberAI::FireAtTarget(void)	src/BomberAI.cpp
 0x00416880	31	ZERO_FVECTOR__init	_$E5	_$E5	src/BomberGuide.cpp
 0x004168a0	195	ID_FMATRIX__init	_$E8	_$E8	src/BomberGuide.cpp
 0x00416970	923	CBomberGuide__Unknown3	?Unknown3@CBomberGuide@@UAEXXZ	public: virtual void __thiscall CBomberGuide::Unknown3(void)	src/BomberGuide.cpp
@@ -676,7 +676,7 @@ address	bytes	tableName	symbol	demangled	source
 0x00421cb0	15	CCarrier__Stop	?Stop@CCarrier@@UAEXXZ	public: virtual void __thiscall CCarrier::Stop(void)	src/Carrier.cpp
 0x00421cc0	31	ZERO_FVECTOR__init	_$E5	_$E5	src/CarrierAI.cpp
 0x00421ce0	195	ID_FMATRIX__init	_$E8	_$E8	src/CarrierAI.cpp
-0x00421db0	226	CCarrierAI__Unknown12	?Unknown12@CCarrierAI@@UAEXXZ	public: virtual void __thiscall CCarrierAI::Unknown12(void)	src/CarrierAI.cpp
+0x00421db0	226	CCarrierAI__FlyToWaypoint	?FlyToWaypoint@CCarrierAI@@UAEXXZ	public: virtual void __thiscall CCarrierAI::FlyToWaypoint(void)	src/CarrierAI.cpp
 0x00421ea0	31	ZERO_FVECTOR__init	_$E5	_$E5	src/CarrierGuide.cpp
 0x00421ec0	195	ID_FMATRIX__init	_$E8	_$E8	src/CarrierGuide.cpp
 0x00421f90	959	CCarrierGuide__Unknown3	?Unknown3@CCarrierGuide@@UAEXXZ	public: virtual void __thiscall CCarrierGuide::Unknown3(void)	src/CarrierGuide.cpp
@@ -699,8 +699,8 @@ address	bytes	tableName	symbol	demangled	source
 0x00422970	56	CCarver__CanBeLocked	?CanBeLocked@CCarver@@UAEHXZ	public: virtual int __thiscall CCarver::CanBeLocked(void)	src/Carver.cpp
 0x004229b0	31	ZERO_FVECTOR__init	_$E5	_$E5	src/CarverAI.cpp
 0x004229d0	195	ID_FMATRIX__init	_$E8	_$E8	src/CarverAI.cpp
-0x00422aa0	234	CCarverAI__Unknown8	?Unknown8@CCarverAI@@UAEXPAVCEvent@@@Z	public: virtual void __thiscall CCarverAI::Unknown8(class CEvent *)	src/CarverAI.cpp
-0x00422b90	540	CCarverAI__Unknown9	?Unknown9@CCarverAI@@UAEXPAVCEvent@@@Z	public: virtual void __thiscall CCarverAI::Unknown9(class CEvent *)	src/CarverAI.cpp
+0x00422aa0	234	CCarverAI__FollowWaypoints	?FollowWaypoints@CCarverAI@@UAEXPAVCEvent@@@Z	public: virtual void __thiscall CCarverAI::FollowWaypoints(class CEvent *)	src/CarverAI.cpp
+0x00422b90	540	CCarverAI__Fight	?Fight@CCarverAI@@UAEXPAVCEvent@@@Z	public: virtual void __thiscall CCarverAI::Fight(class CEvent *)	src/CarverAI.cpp
 0x00422db0	236	CCarverAI__CheckRounds	?CheckRounds@CCarverAI@@QAEXXZ	public: void __thiscall CCarverAI::CheckRounds(void)	src/CarverAI.cpp
 0x00422ea0	31	ZERO_FVECTOR__init	_$E5	_$E5	src/CarverGuide.cpp
 0x00422ec0	195	ID_FMATRIX__init	_$E8	_$E8	src/CarverGuide.cpp
@@ -752,12 +752,12 @@ address	bytes	tableName	symbol	demangled	source
 0x00425900	25	CCockpit__AccumulateResources	?AccumulateResources@CCockpit@@UAEXPAVCResourceAccumulator@@@Z	public: virtual void __thiscall CCockpit::AccumulateResources(class CResourceAccumulator *)	src/Cockpit.cpp
 0x00425920	31	ZERO_FVECTOR__init	_$E5	_$E5	src/CollisionSeekingInfantryBloke.cpp
 0x00425940	195	ID_FMATRIX__init	_$E8	_$E8	src/CollisionSeekingInfantryBloke.cpp
-0x00425a10	74	CCollisionSeekingInfantryBloke__Unknown8	?Unknown8@CCollisionSeekingInfantryBloke@@UAEHPAVCCollisionSeekingThing@@@Z	public: virtual int __thiscall CCollisionSeekingInfantryBloke::Unknown8(class CCollisionSeekingThing *)	src/CollisionSeekingInfantryBloke.cpp
+0x00425a10	74	CCollisionSeekingInfantryBloke__CanCollideWith	?CanCollideWith@CCollisionSeekingInfantryBloke@@UAEHPAVCCollisionSeekingThing@@@Z	public: virtual int __thiscall CCollisionSeekingInfantryBloke::CanCollideWith(class CCollisionSeekingThing *)	src/CollisionSeekingInfantryBloke.cpp
 0x00425a60	31	ZERO_FVECTOR__init	_$E9	_$E9	src/CollisionSeekingRound.cpp
 0x00425a80	195	ID_FMATRIX__init	_$E12	_$E12	src/CollisionSeekingRound.cpp
 0x00425b50	265	CCollisionSeekingRound__Init	?Init@CCollisionSeekingRound@@UAEXPAVCInitCSThing@@@Z	public: virtual void __thiscall CCollisionSeekingRound::Init(class CInitCSThing *)	src/CollisionSeekingRound.cpp
-0x00425c60	452	CCollisionSeekingRound__Unknown8	?Unknown8@CCollisionSeekingRound@@UAEHPAVCCollisionSeekingThing@@@Z	public: virtual int __thiscall CCollisionSeekingRound::Unknown8(class CCollisionSeekingThing *)	src/CollisionSeekingRound.cpp
-0x00425e30	546	CCollisionSeekingRound__Unknown7	?Unknown7@CCollisionSeekingRound@@UAEPAVCGeneralVolume@@XZ	public: virtual class CGeneralVolume * __thiscall CCollisionSeekingRound::Unknown7(void)	src/CollisionSeekingRound.cpp
+0x00425c60	452	CCollisionSeekingRound__CanCollideWith	?CanCollideWith@CCollisionSeekingRound@@UAEHPAVCCollisionSeekingThing@@@Z	public: virtual int __thiscall CCollisionSeekingRound::CanCollideWith(class CCollisionSeekingThing *)	src/CollisionSeekingRound.cpp
+0x00425e30	546	CCollisionSeekingRound__GetCollisionVolume	?GetCollisionVolume@CCollisionSeekingRound@@UAEPAVCGeneralVolume@@XZ	public: virtual class CGeneralVolume * __thiscall CCollisionSeekingRound::GetCollisionVolume(void)	src/CollisionSeekingRound.cpp
 0x00426060	31	ZERO_FVECTOR__init	_$E9	_$E9	src/collisionseekingthing.cpp
 0x00426080	195	ID_FMATRIX__init	_$E12	_$E12	src/collisionseekingthing.cpp
 0x00426150	389	CCollisionSeekingThing__Init	?Init@CCollisionSeekingThing@@UAEXPAVCInitCSThing@@@Z	public: virtual void __thiscall CCollisionSeekingThing::Init(class CInitCSThing *)	src/collisionseekingthing.cpp
@@ -772,7 +772,7 @@ address	bytes	tableName	symbol	demangled	source
 0x00426460	32	CCollisionSeekingThing__scalar_deleting_dtor	??_GCCollisionSeekingThing@@UAEPAXI@Z	public: virtual void * __thiscall CCollisionSeekingThing::`scalar deleting dtor'(unsigned int)	src/collisionseekingthing.cpp
 0x00426480	19	CCollisionSeekingThing__SetCollisionMask	?SetCollisionMask@CCollisionSeekingThing@@QAEXK@Z	public: void __thiscall CCollisionSeekingThing::SetCollisionMask(unsigned long)	src/collisionseekingthing.cpp
 0x004264a0	1105	CCollisionSeekingThing__Unknown6	?Unknown6@CCollisionSeekingThing@@UAEXPAV1@@Z	public: virtual void __thiscall CCollisionSeekingThing::Unknown6(class CCollisionSeekingThing *)	src/collisionseekingthing.cpp
-0x00426900	23	CCollisionSeekingThing__Unknown8	?Unknown8@CCollisionSeekingThing@@UAEHPAV1@@Z	public: virtual int __thiscall CCollisionSeekingThing::Unknown8(class CCollisionSeekingThing *)	src/collisionseekingthing.cpp
+0x00426900	23	CCollisionSeekingThing__CanCollideWith	?CanCollideWith@CCollisionSeekingThing@@UAEHPAV1@@Z	public: virtual int __thiscall CCollisionSeekingThing::CanCollideWith(class CCollisionSeekingThing *)	src/collisionseekingthing.cpp
 0x00426920	138	CCollisionSeekingThing__Unknown10	?Unknown10@CCollisionSeekingThing@@UAEHABVCSector@@@Z	public: virtual int __thiscall CCollisionSeekingThing::Unknown10(class CSector const &)	src/collisionseekingthing.cpp
 0x004269b0	70	CCSPersistentThing__Init	?Init@CCSPersistentThing@@UAEXPAVCInitCSThing@@@Z	public: virtual void __thiscall CCSPersistentThing::Init(class CInitCSThing *)	src/collisionseekingthing.cpp
 0x00426a00	21	CCSPersistentThing__MovedSector	?MovedSector@CCSPersistentThing@@UAEXAAVCSector@@0@Z	public: virtual void __thiscall CCSPersistentThing::MovedSector(class CSector &, class CSector &)	src/collisionseekingthing.cpp
@@ -823,8 +823,8 @@ address	bytes	tableName	symbol	demangled	source
 0x00428d50	64	CComponent__Activate	?Activate@CComponent@@UAEXXZ	public: virtual void __thiscall CComponent::Activate(void)	src/Component.cpp
 0x00428d90	31	ZERO_FVECTOR__init	_$E5	_$E5	src/ComponentAI.cpp
 0x00428db0	195	ID_FMATRIX__init	_$E8	_$E8	src/ComponentAI.cpp
-0x00428e80	35	CComponentBomberAI__Unknown4	?Unknown4@CComponentBomberAI@@UAEXXZ	public: virtual void __thiscall CComponentBomberAI::Unknown4(void)	src/ComponentAI.cpp
-0x00428eb0	720	CComponentBomberAI__Unknown11	?Unknown11@CComponentBomberAI@@UAEPAVCUnit@@XZ	public: virtual class CUnit * __thiscall CComponentBomberAI::Unknown11(void)	src/ComponentAI.cpp
+0x00428e80	35	CComponentBomberAI__UpdateTarget	?UpdateTarget@CComponentBomberAI@@UAEXXZ	public: virtual void __thiscall CComponentBomberAI::UpdateTarget(void)	src/ComponentAI.cpp
+0x00428eb0	720	CComponentBomberAI__ChooseTarget	?ChooseTarget@CComponentBomberAI@@UAEPAVCUnit@@XZ	public: virtual class CUnit * __thiscall CComponentBomberAI::ChooseTarget(void)	src/ComponentAI.cpp
 0x00429180	31	ZERO_FVECTOR__init	_$E5	_$E5	src/ComponentGuide.cpp
 0x004291a0	195	ID_FMATRIX__init	_$E8	_$E8	src/ComponentGuide.cpp
 0x00429270	567	CComponentGuide__Unknown3	?Unknown3@CComponentGuide@@UAEXXZ	public: virtual void __thiscall CComponentGuide::Unknown3(void)	src/ComponentGuide.cpp
@@ -1353,7 +1353,7 @@ address	bytes	tableName	symbol	demangled	source
 0x0043fe20	1731	CCylinder__CollideWithCylinder	?CollideWithCylinder@CCylinder@@UAEHPAXPAUCCollisionMove@@PAV1@PAUCCollisionReport@@@Z	public: virtual int __thiscall CCylinder::CollideWithCylinder(void *, struct CCollisionMove *, class CCylinder *, struct CCollisionReport *)	src/Cylinder.cpp
 0x004404f0	29	FVector__operator-	??GFVector@@QBE?AV0@XZ	public: class FVector __thiscall FVector::operator-(void) const	src/Cylinder.cpp
 0x00440510	1442	CCylinder__CollideWithLine	?CollideWithLine@CCylinder@@UAEHPAXPAUCCollisionMove@@PAVCLine@@PAUCCollisionReport@@@Z	public: virtual int __thiscall CCylinder::CollideWithLine(void *, struct CCollisionMove *, class CLine *, struct CCollisionReport *)	src/Cylinder.cpp
-0x00440ac0	1	1__initorder	_$E5	_$E5	src/D3DUtils.cpp
+0x00440ac0	1	initorder_1	_$E5	_$E5	src/D3DUtils.cpp
 0x00440ad0	154	CGridIndices__Build	?Build@CGridIndices@@QAEXPAGHHH@Z	public: void __thiscall CGridIndices::Build(unsigned short *, int, int, int)	src/D3DUtils.cpp
 0x00440b70	19	CDamage__ctor	??0CDamage@@QAE@XZ	public: __thiscall CDamage::CDamage(void)	src/damage.cpp
 0x00440b90	108	CDamage__Init	?Init@CDamage@@QAEXXZ	public: void __thiscall CDamage::Init(void)	src/damage.cpp
@@ -1475,13 +1475,13 @@ address	bytes	tableName	symbol	demangled	source
 0x00445610	198	CDiveBomber__FinishedPlayingCurrentAnimation	?FinishedPlayingCurrentAnimation@CDiveBomber@@UAEHXZ	public: virtual int __thiscall CDiveBomber::FinishedPlayingCurrentAnimation(void)	src/DiveBomber.cpp
 0x004456e0	31	ZERO_FVECTOR__init	_$E5	_$E5	src/DiveBomberAI.cpp
 0x00445700	195	ID_FMATRIX__init	_$E8	_$E8	src/DiveBomberAI.cpp
-0x004457d0	295	CDiveBomberAI__Unknown8	?Unknown8@CDiveBomberAI@@UAEXPAVCEvent@@@Z	public: virtual void __thiscall CDiveBomberAI::Unknown8(class CEvent *)	src/DiveBomberAI.cpp
-0x00445900	460	CDiveBomberAI__Unknown9	?Unknown9@CDiveBomberAI@@UAEXPAVCEvent@@@Z	public: virtual void __thiscall CDiveBomberAI::Unknown9(class CEvent *)	src/DiveBomberAI.cpp
+0x004457d0	295	CDiveBomberAI__FollowWaypoints	?FollowWaypoints@CDiveBomberAI@@UAEXPAVCEvent@@@Z	public: virtual void __thiscall CDiveBomberAI::FollowWaypoints(class CEvent *)	src/DiveBomberAI.cpp
+0x00445900	460	CDiveBomberAI__Fight	?Fight@CDiveBomberAI@@UAEXPAVCEvent@@@Z	public: virtual void __thiscall CDiveBomberAI::Fight(class CEvent *)	src/DiveBomberAI.cpp
 0x00445ad0	1135	CDiveBomberAI__Attack	?Attack@CDiveBomberAI@@QAEMXZ	public: float __thiscall CDiveBomberAI::Attack(void)	src/DiveBomberAI.cpp
 0x00445f40	514	CDiveBomberAI__Unknown445f40	?Unknown445f40@CDiveBomberAI@@QAEMXZ	public: float __thiscall CDiveBomberAI::Unknown445f40(void)	src/DiveBomberAI.cpp
 0x00446150	688	CDiveBomberAI__Unknown446150	?Unknown446150@CDiveBomberAI@@QAEMXZ	public: float __thiscall CDiveBomberAI::Unknown446150(void)	src/DiveBomberAI.cpp
 0x00446400	122	CDiveBomberAI__Unknown446400	?Unknown446400@CDiveBomberAI@@QAEXXZ	public: void __thiscall CDiveBomberAI::Unknown446400(void)	src/DiveBomberAI.cpp
-0x00446480	720	CDiveBomberAI__Unknown3	?Unknown3@CDiveBomberAI@@UAEMXZ	public: virtual float __thiscall CDiveBomberAI::Unknown3(void)	src/DiveBomberAI.cpp
+0x00446480	720	CDiveBomberAI__FireAtTarget	?FireAtTarget@CDiveBomberAI@@UAEMXZ	public: virtual float __thiscall CDiveBomberAI::FireAtTarget(void)	src/DiveBomberAI.cpp
 0x00446750	31	ZERO_FVECTOR__init	_$E5	_$E5	src/DiveBomberGuide.cpp
 0x00446770	195	ID_FMATRIX__init	_$E8	_$E8	src/DiveBomberGuide.cpp
 0x00446840	1087	CDiveBomberGuide__Unknown3	?Unknown3@CDiveBomberGuide@@UAEXXZ	public: virtual void __thiscall CDiveBomberGuide::Unknown3(void)	src/DiveBomberGuide.cpp
@@ -1510,9 +1510,9 @@ address	bytes	tableName	symbol	demangled	source
 0x00448360	52	CDropship__Gravity	?Gravity@CDropship@@UAEMXZ	public: virtual float __thiscall CDropship::Gravity(void)	src/Dropship.cpp
 0x004483a0	31	ZERO_FVECTOR__init	_$E5	_$E5	src/DropshipAI.cpp
 0x004483c0	195	ID_FMATRIX__init	_$E8	_$E8	src/DropshipAI.cpp
-0x00448490	239	CDropshipAI__Unknown8	?Unknown8@CDropshipAI@@UAEXPAVCEvent@@@Z	public: virtual void __thiscall CDropshipAI::Unknown8(class CEvent *)	src/DropshipAI.cpp
-0x00448580	571	CDropshipAI__Unknown9	?Unknown9@CDropshipAI@@UAEXPAVCEvent@@@Z	public: virtual void __thiscall CDropshipAI::Unknown9(class CEvent *)	src/DropshipAI.cpp
-0x004487e0	89	CDropshipAI__Unknown3	?Unknown3@CDropshipAI@@UAEMXZ	public: virtual float __thiscall CDropshipAI::Unknown3(void)	src/DropshipAI.cpp
+0x00448490	239	CDropshipAI__FollowWaypoints	?FollowWaypoints@CDropshipAI@@UAEXPAVCEvent@@@Z	public: virtual void __thiscall CDropshipAI::FollowWaypoints(class CEvent *)	src/DropshipAI.cpp
+0x00448580	571	CDropshipAI__Fight	?Fight@CDropshipAI@@UAEXPAVCEvent@@@Z	public: virtual void __thiscall CDropshipAI::Fight(class CEvent *)	src/DropshipAI.cpp
+0x004487e0	89	CDropshipAI__FireAtTarget	?FireAtTarget@CDropshipAI@@UAEMXZ	public: virtual float __thiscall CDropshipAI::FireAtTarget(void)	src/DropshipAI.cpp
 0x00448840	31	ZERO_FVECTOR__init	_$E5	_$E5	src/DropshipGuide.cpp
 0x00448860	195	ID_FMATRIX__init	_$E8	_$E8	src/DropshipGuide.cpp
 0x00448930	3087	CDropshipGuide__Unknown3	?Unknown3@CDropshipGuide@@UAEXXZ	public: virtual void __thiscall CDropshipGuide::Unknown3(void)	src/DropshipGuide.cpp
@@ -1630,7 +1630,7 @@ address	bytes	tableName	symbol	demangled	source
 0x0044e4e0	102	CFenrir__Unknown95	?Unknown95@CFenrir@@UAEXXZ	public: virtual void __thiscall CFenrir::Unknown95(void)	src/Fenrir.cpp
 0x0044e550	31	ZERO_FVECTOR__init	_$E5	_$E5	src/FenrirMainGunAI.cpp
 0x0044e570	195	ID_FMATRIX__init	_$E8	_$E8	src/FenrirMainGunAI.cpp
-0x0044e640	896	CFenrirMainGunAI__Unknown11	?Unknown11@CFenrirMainGunAI@@UAEPAVCUnit@@XZ	public: virtual class CUnit * __thiscall CFenrirMainGunAI::Unknown11(void)	src/FenrirMainGunAI.cpp
+0x0044e640	896	CFenrirMainGunAI__ChooseTarget	?ChooseTarget@CFenrirMainGunAI@@UAEPAVCUnit@@XZ	public: virtual class CUnit * __thiscall CFenrirMainGunAI::ChooseTarget(void)	src/FenrirMainGunAI.cpp
 0x0044e9c0	31	ZERO_FVECTOR__init	_$E22	_$E22	src/FEPBEConfig.cpp
 0x0044e9e0	195	ID_FMATRIX__init	_$E25	_$E25	src/FEPBEConfig.cpp
 0x0044eab0	125	CFEPBEConfig__GetConfigName	?GetConfigName@CFEPBEConfig@@SAPADH@Z	public: static char * __cdecl CFEPBEConfig::GetConfigName(int)	src/FEPBEConfig.cpp
@@ -1774,9 +1774,9 @@ address	bytes	tableName	symbol	demangled	source
 0x00459990	1	CUnit__Unknown93	?Stop@CDropship@@UAEXXZ	public: virtual void __thiscall CDropship::Stop(void)	src/WorldPhysicsManager.cpp
 0x00459990	1	CUnit__Unknown93	?Stop@CSimpleBuilding@@UAEXXZ	public: virtual void __thiscall CSimpleBuilding::Stop(void)	src/WorldPhysicsManager.cpp
 0x00459990	1	CUnit__Unknown93	?Activate@CThing@@UAEXXZ	public: virtual void __thiscall CThing::Activate(void)	src/actor.cpp
+0x00459990	1	CUnit__Unknown93	?Activate@CRenderThing@@UAEXXZ	public: virtual void __thiscall CRenderThing::Activate(void)	src/rtmesh.cpp
 0x00459990	1	CUnit__Unknown93	?CreatePolyBuckets@CRenderThing@@UAEXXZ	public: virtual void __thiscall CRenderThing::CreatePolyBuckets(void)	src/rtmesh.cpp
-0x00459990	1	CUnit__Unknown93	?Unknown12@CRenderThing@@UAEXXZ	public: virtual void __thiscall CRenderThing::Unknown12(void)	src/rtmesh.cpp
-0x00459990	1	CUnit__Unknown93	?Unknown13@CRenderThing@@UAEXXZ	public: virtual void __thiscall CRenderThing::Unknown13(void)	src/rtmesh.cpp
+0x00459990	1	CUnit__Unknown93	?Reset@CRenderThing@@UAEXXZ	public: virtual void __thiscall CRenderThing::Reset(void)	src/rtmesh.cpp
 0x004599a0	191	CFEPE3LevelSelect__Init	?Init@CFEPE3LevelSelect@@UAEHXZ	public: virtual int __thiscall CFEPE3LevelSelect::Init(void)	src/FEPE3LevelSelect.cpp
 0x00459a60	56	CFEPE3LevelSelect__ActiveNotification	?ActiveNotification@CFEPE3LevelSelect@@UAEXW4EFrontEndPage@@@Z	public: virtual void __thiscall CFEPE3LevelSelect::ActiveNotification(enum EFrontEndPage)	src/FEPE3LevelSelect.cpp
 0x00459aa0	83	CFEPE3LevelSelect__TransitionNotification	?TransitionNotification@CFEPE3LevelSelect@@UAEXW4EFrontEndPage@@@Z	public: virtual void __thiscall CFEPE3LevelSelect::TransitionNotification(enum EFrontEndPage)	src/FEPE3LevelSelect.cpp
@@ -2068,8 +2068,8 @@ address	bytes	tableName	symbol	demangled	source
 0x0047a160	78	CGillM__Unknown100	?Unknown100@CGillM@@UAEXXZ	public: virtual void __thiscall CGillM::Unknown100(void)	src/GillM.cpp
 0x0047a1b0	31	ZERO_FVECTOR__init	_$E5	_$E5	src/GillMAI.cpp
 0x0047a1d0	195	ID_FMATRIX__init	_$E8	_$E8	src/GillMAI.cpp
-0x0047a2a0	339	CGillMAI__Unknown9	?Unknown9@CGillMAI@@UAEXPAVCEvent@@@Z	public: virtual void __thiscall CGillMAI::Unknown9(class CEvent *)	src/GillMAI.cpp
-0x0047a400	572	CGillMAI__Unknown11	?Unknown11@CGillMAI@@UAEPAVCUnit@@XZ	public: virtual class CUnit * __thiscall CGillMAI::Unknown11(void)	src/GillMAI.cpp
+0x0047a2a0	339	CGillMAI__Fight	?Fight@CGillMAI@@UAEXPAVCEvent@@@Z	public: virtual void __thiscall CGillMAI::Fight(class CEvent *)	src/GillMAI.cpp
+0x0047a400	572	CGillMAI__ChooseTarget	?ChooseTarget@CGillMAI@@UAEPAVCUnit@@XZ	public: virtual class CUnit * __thiscall CGillMAI::ChooseTarget(void)	src/GillMAI.cpp
 0x0047a640	31	ZERO_FVECTOR__init	_$E5	_$E5	src/GillMHead.cpp
 0x0047a660	195	ID_FMATRIX__init	_$E8	_$E8	src/GillMHead.cpp
 0x0047a730	33	CGillMHead__Init	?Init@CGillMHead@@UAEXPAVCInitThing@@@Z	public: virtual void __thiscall CGillMHead::Init(class CInitThing *)	src/GillMHead.cpp
@@ -2081,14 +2081,14 @@ address	bytes	tableName	symbol	demangled	source
 0x0047a9c0	18	CGillMHead__SetAIState	?SetAIState@CGillMHead@@UAEXW4EAIState@@@Z	public: virtual void __thiscall CGillMHead::SetAIState(enum EAIState)	src/GillMHead.cpp
 0x0047a9e0	31	ZERO_FVECTOR__init	_$E5	_$E5	src/GillMHeadAI.cpp
 0x0047aa00	195	ID_FMATRIX__init	_$E8	_$E8	src/GillMHeadAI.cpp
-0x0047aad0	1264	CGillMHeadAI__Unknown9	?Unknown9@CGillMHeadAI@@UAEXPAVCEvent@@@Z	public: virtual void __thiscall CGillMHeadAI::Unknown9(class CEvent *)	src/GillMHeadAI.cpp
-0x0047afc0	197	CGillMHeadAI__Unknown3	?Unknown3@CGillMHeadAI@@UAEMXZ	public: virtual float __thiscall CGillMHeadAI::Unknown3(void)	src/GillMHeadAI.cpp
-0x0047b090	108	CGillMHeadAI__Unknown4	?Unknown4@CGillMHeadAI@@UAEXXZ	public: virtual void __thiscall CGillMHeadAI::Unknown4(void)	src/GillMHeadAI.cpp
-0x0047b100	893	CGillMHeadAI__Unknown11	?Unknown11@CGillMHeadAI@@UAEPAVCUnit@@XZ	public: virtual class CUnit * __thiscall CGillMHeadAI::Unknown11(void)	src/GillMHeadAI.cpp
+0x0047aad0	1264	CGillMHeadAI__Fight	?Fight@CGillMHeadAI@@UAEXPAVCEvent@@@Z	public: virtual void __thiscall CGillMHeadAI::Fight(class CEvent *)	src/GillMHeadAI.cpp
+0x0047afc0	197	CGillMHeadAI__FireAtTarget	?FireAtTarget@CGillMHeadAI@@UAEMXZ	public: virtual float __thiscall CGillMHeadAI::FireAtTarget(void)	src/GillMHeadAI.cpp
+0x0047b090	108	CGillMHeadAI__UpdateTarget	?UpdateTarget@CGillMHeadAI@@UAEXXZ	public: virtual void __thiscall CGillMHeadAI::UpdateTarget(void)	src/GillMHeadAI.cpp
+0x0047b100	893	CGillMHeadAI__ChooseTarget	?ChooseTarget@CGillMHeadAI@@UAEPAVCUnit@@XZ	public: virtual class CUnit * __thiscall CGillMHeadAI::ChooseTarget(void)	src/GillMHeadAI.cpp
 0x0047b480	31	ZERO_FVECTOR__init	_$E5	_$E5	src/GroundAttackAI.cpp
 0x0047b4a0	195	ID_FMATRIX__init	_$E8	_$E8	src/GroundAttackAI.cpp
-0x0047b570	348	CGroundAttackAI__Unknown8	?Unknown8@CGroundAttackAI@@UAEXPAVCEvent@@@Z	public: virtual void __thiscall CGroundAttackAI::Unknown8(class CEvent *)	src/GroundAttackAI.cpp
-0x0047b6d0	981	CGroundAttackAI__Unknown9	?Unknown9@CGroundAttackAI@@UAEXPAVCEvent@@@Z	public: virtual void __thiscall CGroundAttackAI::Unknown9(class CEvent *)	src/GroundAttackAI.cpp
+0x0047b570	348	CGroundAttackAI__FollowWaypoints	?FollowWaypoints@CGroundAttackAI@@UAEXPAVCEvent@@@Z	public: virtual void __thiscall CGroundAttackAI::FollowWaypoints(class CEvent *)	src/GroundAttackAI.cpp
+0x0047b6d0	981	CGroundAttackAI__Fight	?Fight@CGroundAttackAI@@UAEXPAVCEvent@@@Z	public: virtual void __thiscall CGroundAttackAI::Fight(class CEvent *)	src/GroundAttackAI.cpp
 0x0047bab0	70	CGroundAttackAI__PullAway	?PullAway@CGroundAttackAI@@QAEXXZ	public: void __thiscall CGroundAttackAI::PullAway(void)	src/GroundAttackAI.cpp
 0x0047bb00	31	ZERO_FVECTOR__init	_$E5	_$E5	src/GroundAttackAircraft.cpp
 0x0047bb20	195	ID_FMATRIX__init	_$E8	_$E8	src/GroundAttackAircraft.cpp
@@ -2265,7 +2265,7 @@ address	bytes	tableName	symbol	demangled	source
 0x00489ef0	65	CInfantryUnit__DeclareOnGround	?DeclareOnGround@CInfantryUnit@@UAEXXZ	public: virtual void __thiscall CInfantryUnit::DeclareOnGround(void)	src/Infantry.cpp
 0x00489f40	31	ZERO_FVECTOR__init	_$E5	_$E5	src/InfantryAI.cpp
 0x00489f60	195	ID_FMATRIX__init	_$E8	_$E8	src/InfantryAI.cpp
-0x0048a030	671	CInfantryAI__Unknown9	?Unknown9@CInfantryAI@@UAEXPAVCEvent@@@Z	public: virtual void __thiscall CInfantryAI::Unknown9(class CEvent *)	src/InfantryAI.cpp
+0x0048a030	671	CInfantryAI__Fight	?Fight@CInfantryAI@@UAEXPAVCEvent@@@Z	public: virtual void __thiscall CInfantryAI::Fight(class CEvent *)	src/InfantryAI.cpp
 0x0048a2d0	31	ZERO_FVECTOR__init	_$E5	_$E5	src/InfantryGuide.cpp
 0x0048a2f0	195	ID_FMATRIX__init	_$E8	_$E8	src/InfantryGuide.cpp
 0x0048a3c0	228	CInfantryGuide__ctor	??0CInfantryGuide@@QAE@PAVCUnit@@@Z	public: __thiscall CInfantryGuide::CInfantryGuide(class CUnit *)	src/InfantryGuide.cpp
@@ -2373,10 +2373,10 @@ address	bytes	tableName	symbol	demangled	source
 0x00490780	68	CLightManager__SwitchAll	?SwitchAll@CLightManager@@QAEXH@Z	public: void __thiscall CLightManager::SwitchAll(int)	src/Lights.cpp
 0x004907d0	31	ZERO_FVECTOR__init	_$E5	_$E5	src/Line.cpp
 0x004907f0	195	ID_FMATRIX__init	_$E8	_$E8	src/Line.cpp
-0x004908c0	1	3__initorder	_$E11	_$E11	src/Line.cpp
-0x004908d0	1	4__initorder	_$E14	_$E14	src/Line.cpp
-0x004908e0	1	5__initorder	_$E17	_$E17	src/Line.cpp
-0x004908f0	1	6__initorder	_$E20	_$E20	src/Line.cpp
+0x004908c0	1	initorder_3	_$E11	_$E11	src/Line.cpp
+0x004908d0	1	initorder_4	_$E14	_$E14	src/Line.cpp
+0x004908e0	1	initorder_5	_$E17	_$E17	src/Line.cpp
+0x004908f0	1	initorder_6	_$E20	_$E20	src/Line.cpp
 0x00490900	31	FVector__operator-=	??ZFVector@@QAEXABV0@@Z	public: void __thiscall FVector::operator-=(class FVector const &)	src/ParticleDescriptor.cpp
 0x00490920	31	ZERO_FVECTOR__init	_$E5	_$E5	src/Map.cpp
 0x00490940	195	ID_FMATRIX__init	_$E8	_$E8	src/Map.cpp
@@ -2435,7 +2435,7 @@ address	bytes	tableName	symbol	demangled	source
 0x00492d50	195	ID_FMATRIX2__init	_$E35	_$E35	src/MapWhoEntry.cpp
 0x00492e20	31	ZERO_FVECTOR__init	_$E22	_$E22	src/MCBattleEngine.cpp
 0x00492e40	195	ID_FMATRIX__init	_$E25	_$E25	src/MCBattleEngine.cpp
-0x00492f10	19	CMCBattleEngine__Unknown11	?Unknown11@CMCBattleEngine@@UAEMXZ	public: virtual float __thiscall CMCBattleEngine::Unknown11(void)	src/MCBattleEngine.cpp
+0x00492f10	19	CMCBattleEngine__GetBodyPitch	?GetBodyPitch@CMCBattleEngine@@UAEMXZ	public: virtual float __thiscall CMCBattleEngine::GetBodyPitch(void)	src/MCBattleEngine.cpp
 0x00492f30	31	ZERO_FVECTOR__init	_$E33	_$E33	src/MCBuggy.cpp
 0x00492f50	195	ID_FMATRIX__init	_$E36	_$E36	src/MCBuggy.cpp
 0x00493020	87	CMCBuggy__ctor	??0CMCBuggy@@QAE@PAVIRenderableThing@@@Z	public: __thiscall CMCBuggy::CMCBuggy(class IRenderableThing *)	src/MCBuggy.cpp
@@ -2493,8 +2493,8 @@ address	bytes	tableName	symbol	demangled	source
 0x00496270	53	CMCDropship__HasDoorAnimation	?HasDoorAnimation@CMCDropship@@SAHPAVCMesh@@@Z	public: static int __cdecl CMCDropship::HasDoorAnimation(class CMesh *)	src/MCDropship.cpp
 0x004962b0	31	ZERO_FVECTOR__init	_$E5	_$E5	src/MCGillM.cpp
 0x004962d0	195	ID_FMATRIX__init	_$E8	_$E8	src/MCGillM.cpp
-0x004963a0	19	CMCGillM__Unknown11	?Unknown11@CMCGillM@@UAEMXZ	public: virtual float __thiscall CMCGillM::Unknown11(void)	src/MCGillM.cpp
-0x004963c0	19	CMCGillM__Unknown12	?Unknown12@CMCGillM@@UAEMXZ	public: virtual float __thiscall CMCGillM::Unknown12(void)	src/MCGillM.cpp
+0x004963a0	19	CMCGillM__GetBodyPitch	?GetBodyPitch@CMCGillM@@UAEMXZ	public: virtual float __thiscall CMCGillM::GetBodyPitch(void)	src/MCGillM.cpp
+0x004963c0	19	CMCGillM__GetBodyRoll	?GetBodyRoll@CMCGillM@@UAEMXZ	public: virtual float __thiscall CMCGillM::GetBodyRoll(void)	src/MCGillM.cpp
 0x004963e0	31	ZERO_FVECTOR__init	_$E8	_$E8	src/MCGroundAttack.cpp
 0x00496400	195	ID_FMATRIX__init	_$E11	_$E11	src/MCGroundAttack.cpp
 0x004964d0	38	CMCGroundAttack__ctor	??0CMCGroundAttack@@QAE@PAVIRenderableThing@@@Z	public: __thiscall CMCGroundAttack::CMCGroundAttack(class IRenderableThing *)	src/MCGroundAttack.cpp
@@ -2573,7 +2573,7 @@ address	bytes	tableName	symbol	demangled	source
 0x0049ed30	74	CMCTentacle__HasTentacle	?HasTentacle@CMCTentacle@@SAHPAVCMesh@@@Z	public: static int __cdecl CMCTentacle::HasTentacle(class CMesh *)	src/MCTentacle.cpp
 0x0049ed80	31	ZERO_FVECTOR__init	_$E22	_$E22	src/MCThunderHead.cpp
 0x0049eda0	195	ID_FMATRIX__init	_$E25	_$E25	src/MCThunderHead.cpp
-0x0049ee70	23	CMCThunderHead__Unknown11	?Unknown11@CMCThunderHead@@UAEMXZ	public: virtual float __thiscall CMCThunderHead::Unknown11(void)	src/MCThunderHead.cpp
+0x0049ee70	23	CMCThunderHead__GetBodyPitch	?GetBodyPitch@CMCThunderHead@@UAEMXZ	public: virtual float __thiscall CMCThunderHead::GetBodyPitch(void)	src/MCThunderHead.cpp
 0x0049ee90	31	ZERO_FVECTOR__init	_$E8	_$E8	src/MCWarspiteDome.cpp
 0x0049eeb0	195	ID_FMATRIX__init	_$E11	_$E11	src/MCWarspiteDome.cpp
 0x0049ef80	27	CMCWarspiteDome__ctor	??0CMCWarspiteDome@@QAE@PAVIRenderableThing@@@Z	public: __thiscall CMCWarspiteDome::CMCWarspiteDome(class IRenderableThing *)	src/MCWarspiteDome.cpp
@@ -2600,7 +2600,7 @@ address	bytes	tableName	symbol	demangled	source
 0x004a02e0	173	CMechAI__ctor	??0CMechAI@@QAE@PAVCUnit@@PAVCInitThing@@@Z	public: __thiscall CMechAI::CMechAI(class CUnit *, class CInitThing *)	src/MechAI.cpp
 0x004a0390	32	CMechAI__scalar_deleting_dtor	??_GCMechAI@@UAEPAXI@Z	public: virtual void * __thiscall CMechAI::`scalar deleting dtor'(unsigned int)	src/MechAI.cpp
 0x004a03b0	159	CMechAI__dtor	??1CMechAI@@UAE@XZ	public: virtual __thiscall CMechAI::~CMechAI(void)	src/MechAI.cpp
-0x004a0450	1242	CMechAI__Unknown9	?Unknown9@CMechAI@@UAEXPAVCEvent@@@Z	public: virtual void __thiscall CMechAI::Unknown9(class CEvent *)	src/MechAI.cpp
+0x004a0450	1242	CMechAI__Fight	?Fight@CMechAI@@UAEXPAVCEvent@@@Z	public: virtual void __thiscall CMechAI::Fight(class CEvent *)	src/MechAI.cpp
 0x004a0930	31	ZERO_FVECTOR__init	_$E5	_$E5	src/MechGuide.cpp
 0x004a0950	195	ID_FMATRIX__init	_$E8	_$E8	src/MechGuide.cpp
 0x004a0a20	228	CMechGuide__ctor	??0CMechGuide@@QAE@PAVCUnit@@@Z	public: __thiscall CMechGuide::CMechGuide(class CUnit *)	src/MechGuide.cpp
@@ -2716,7 +2716,7 @@ address	bytes	tableName	symbol	demangled	source
 0x004abd60	31	ZERO_FVECTOR__init	_$E5	_$E5	src/MeshCollisionVolume.cpp
 0x004abd80	195	ID_FMATRIX__init	_$E8	_$E8	src/MeshCollisionVolume.cpp
 0x004abe50	157	CMeshCollisionVolume__CollideWithCylinder	?CollideWithCylinder@CMeshCollisionVolume@@UAEHPAXPAUCCollisionMove@@PAVCCylinder@@PAUCCollisionReport@@@Z	public: virtual int __thiscall CMeshCollisionVolume::CollideWithCylinder(void *, struct CCollisionMove *, class CCylinder *, struct CCollisionReport *)	src/MeshCollisionVolume.cpp
-0x004abef0	1	3__initorder	_$E17	_$E17	src/MeshCollisionVolume.cpp
+0x004abef0	1	initorder_3	_$E17	_$E17	src/MeshCollisionVolume.cpp
 0x004abf00	31	sCorner0__init	_$E20	_$E20	src/MeshCollisionVolume.cpp
 0x004abf20	31	sCorner1__init	_$E23	_$E23	src/MeshCollisionVolume.cpp
 0x004abf40	31	sCorner2__init	_$E26	_$E26	src/MeshCollisionVolume.cpp
@@ -2736,10 +2736,10 @@ address	bytes	tableName	symbol	demangled	source
 0x004ad830	1566	CMeshCollisionVolume__CollideWithLine	?CollideWithLine@CMeshCollisionVolume@@UAEHPAXPAUCCollisionMove@@PAVCLine@@PAUCCollisionReport@@@Z	public: virtual int __thiscall CMeshCollisionVolume::CollideWithLine(void *, struct CCollisionMove *, class CLine *, struct CCollisionReport *)	src/MeshCollisionVolume.cpp
 0x004ade50	31	ZERO_FVECTOR__init	_$E6	_$E6	src/MeshPart.cpp
 0x004ade70	195	ID_FMATRIX__init	_$E9	_$E9	src/MeshPart.cpp
-0x004adf40	1	3__initorder	_$E57	_$E57	src/MeshPart.cpp
-0x004adf50	1	4__initorder	_$E60	_$E60	src/MeshPart.cpp
-0x004adf60	1	5__initorder	_$E63	_$E63	src/MeshPart.cpp
-0x004adf70	1	6__initorder	_$E66	_$E66	src/MeshPart.cpp
+0x004adf40	1	initorder_3	_$E57	_$E57	src/MeshPart.cpp
+0x004adf50	1	initorder_4	_$E60	_$E60	src/MeshPart.cpp
+0x004adf60	1	initorder_5	_$E63	_$E63	src/MeshPart.cpp
+0x004adf70	1	initorder_6	_$E66	_$E66	src/MeshPart.cpp
 0x004adf80	10	CMeshTexture__ctor	??0CMeshTexture@@QAE@XZ	public: __thiscall CMeshTexture::CMeshTexture(void)	src/MeshPart.cpp
 0x004adf90	81	CMeshTexture__dtor	??1CMeshTexture@@QAE@XZ	public: __thiscall CMeshTexture::~CMeshTexture(void)	src/MeshPart.cpp
 0x004adff0	141	CMeshTexture__SetNumFrames	?SetNumFrames@CMeshTexture@@QAEXH@Z	public: void __thiscall CMeshTexture::SetNumFrames(int)	src/MeshPart.cpp
@@ -2878,7 +2878,7 @@ address	bytes	tableName	symbol	demangled	source
 0x004bbb70	92	CMusicMenu__OnClick	?OnClick@CMusicMenu@@EAEXH@Z	private: virtual void __thiscall CMusicMenu::OnClick(int)	src/Music.cpp
 0x004bbbd0	31	ZERO_FVECTOR__init	_$E5	_$E5	src/NamedMesh.cpp
 0x004bbbf0	195	ID_FMATRIX__init	_$E8	_$E8	src/NamedMesh.cpp
-0x004bbcc0	1	3__initorder	_$E32	_$E32	src/NamedMesh.cpp
+0x004bbcc0	1	initorder_3	_$E32	_$E32	src/NamedMesh.cpp
 0x004bbcd0	206	CNamedMesh__Init	?Init@CNamedMesh@@UAEXPAVCInitThing@@@Z	public: virtual void __thiscall CNamedMesh::Init(class CInitThing *)	src/NamedMesh.cpp
 0x004bbda0	683	CNamedMesh__Move	?Move@CNamedMesh@@UAEXXZ	public: virtual void __thiscall CNamedMesh::Move(void)	src/NamedMesh.cpp
 0x004bc050	23	CNamedMesh__Shutdown	?Shutdown@CNamedMesh@@UAEXXZ	public: virtual void __thiscall CNamedMesh::Shutdown(void)	src/NamedMesh.cpp
@@ -3297,7 +3297,7 @@ address	bytes	tableName	symbol	demangled	source
 0x004d20a0	40	CBomber__DeclareOnGround	?DeclareOnGround@CPlane@@UAEXXZ	public: virtual void __thiscall CPlane::DeclareOnGround(void)	src/Plane.cpp
 0x004d20d0	31	ZERO_FVECTOR__init	_$E5	_$E5	src/PlaneAI.cpp
 0x004d20f0	195	ID_FMATRIX__init	_$E8	_$E8	src/PlaneAI.cpp
-0x004d21c0	716	CPlaneAI__Unknown9	?Unknown9@CPlaneAI@@UAEXPAVCEvent@@@Z	public: virtual void __thiscall CPlaneAI::Unknown9(class CEvent *)	src/PlaneAI.cpp
+0x004d21c0	716	CPlaneAI__Fight	?Fight@CPlaneAI@@UAEXPAVCEvent@@@Z	public: virtual void __thiscall CPlaneAI::Fight(class CEvent *)	src/PlaneAI.cpp
 0x004d2490	31	ZERO_FVECTOR__init	_$E19	_$E19	src/Platform.cpp
 0x004d24b0	195	ID_FMATRIX__init	_$E22	_$E22	src/Platform.cpp
 0x004d2580	124	CPlatform__Flip	?Flip@CPlatform@@QAEXH@Z	public: void __thiscall CPlatform::Flip(int)	src/Platform.cpp
@@ -3376,7 +3376,7 @@ address	bytes	tableName	symbol	demangled	source
 0x004d6b50	195	ID_FMATRIX__init	_$E8	_$E8	src/RenderThing.cpp
 0x004d6c20	31	ZERO_FVECTOR__init	_$E5	_$E5	src/RepairPadAI.cpp
 0x004d6c40	195	ID_FMATRIX__init	_$E8	_$E8	src/RepairPadAI.cpp
-0x004d6d10	236	CRepairPadAI__Unknown11	?Unknown11@CRepairPadAI@@UAEPAVCUnit@@XZ	public: virtual class CUnit * __thiscall CRepairPadAI::Unknown11(void)	src/RepairPadAI.cpp
+0x004d6d10	236	CRepairPadAI__ChooseTarget	?ChooseTarget@CRepairPadAI@@UAEPAVCUnit@@XZ	public: virtual class CUnit * __thiscall CRepairPadAI::ChooseTarget(void)	src/RepairPadAI.cpp
 0x004d6e00	121	CRepairPadAI__CanService	?CanService@CRepairPadAI@@QAEHPAVCBattleEngine@@@Z	public: int __thiscall CRepairPadAI::CanService(class CBattleEngine *)	src/RepairPadAI.cpp
 0x004d6e80	31	ZERO_FVECTOR__init	_$E38	_$E38	src/ResourceAccumulator.cpp
 0x004d6ea0	195	ID_FMATRIX__init	_$E41	_$E41	src/ResourceAccumulator.cpp
@@ -3454,8 +3454,8 @@ address	bytes	tableName	symbol	demangled	source
 0x004dbd40	9	CRenderThing__GetFrameIncrement	?GetFrameIncrement@CRenderThing@@UAEMW4EAnimMode@@PAH@Z	public: virtual float __thiscall CRenderThing::GetFrameIncrement(enum EAnimMode, int *)	src/RTCutscene.cpp
 0x004dbd50	46	CRenderThing__scalar_deleting_dtor	??_GCRenderThing@@UAEPAXI@Z	public: virtual void * __thiscall CRenderThing::`scalar deleting dtor'(unsigned int)	src/RTCutscene.cpp
 0x004dbd80	208	CRTCutscene__Init	?Init@CRTCutscene@@UAEXPAVCInitRenderThing@@@Z	public: virtual void __thiscall CRTCutscene::Init(class CInitRenderThing *)	src/RTCutscene.cpp
-0x004dbe50	58	CRTCutscene__Unknown12	?Unknown12@CRTCutscene@@UAEXXZ	public: virtual void __thiscall CRTCutscene::Unknown12(void)	src/RTCutscene.cpp
-0x004dbe90	48	CRTCutscene__Unknown13	?Unknown13@CRTCutscene@@UAEXXZ	public: virtual void __thiscall CRTCutscene::Unknown13(void)	src/RTCutscene.cpp
+0x004dbe50	58	CRTCutscene__Activate	?Activate@CRTCutscene@@UAEXXZ	public: virtual void __thiscall CRTCutscene::Activate(void)	src/RTCutscene.cpp
+0x004dbe90	48	CRTCutscene__Reset	?Reset@CRTCutscene@@UAEXXZ	public: virtual void __thiscall CRTCutscene::Reset(void)	src/RTCutscene.cpp
 0x004dbec0	167	CRTCutscene__Render	?Render@CRTCutscene@@UAEXK@Z	public: virtual void __thiscall CRTCutscene::Render(unsigned long)	src/RTCutscene.cpp
 0x004dbf70	10	CRTCutscene__SetCurrentIndex	?SetCurrentIndex@CRTCutscene@@QAEXH@Z	public: void __thiscall CRTCutscene::SetCurrentIndex(int)	src/RTCutscene.cpp
 0x004dbf80	38	CRTCutscene__GetRTMesh	?GetRTMesh@CRTCutscene@@UAEPAVCMesh@@XZ	public: virtual class CMesh * __thiscall CRTCutscene::GetRTMesh(void)	src/RTCutscene.cpp
@@ -3541,7 +3541,7 @@ address	bytes	tableName	symbol	demangled	source
 0x004deec0	493	CSentinel__Unknown95	?Unknown95@CSentinel@@UAEXXZ	public: virtual void __thiscall CSentinel::Unknown95(void)	src/Sentinel.cpp
 0x004df0b0	31	ZERO_FVECTOR__init	_$E5	_$E5	src/SentinelAI.cpp
 0x004df0d0	195	ID_FMATRIX__init	_$E8	_$E8	src/SentinelAI.cpp
-0x004df1a0	557	CSentinelAI__Unknown3	?Unknown3@CSentinelAI@@UAEMXZ	public: virtual float __thiscall CSentinelAI::Unknown3(void)	src/SentinelAI.cpp
+0x004df1a0	557	CSentinelAI__FireAtTarget	?FireAtTarget@CSentinelAI@@UAEMXZ	public: virtual float __thiscall CSentinelAI::FireAtTarget(void)	src/SentinelAI.cpp
 0x004df3d0	31	ZERO_FVECTOR__init	_$E5	_$E5	src/Shell.cpp
 0x004df3f0	195	ID_FMATRIX__init	_$E8	_$E8	src/Shell.cpp
 0x004df4c0	42	CShell__ctor	??0CShell@@QAE@XZ	public: __thiscall CShell::CShell(void)	src/Shell.cpp
@@ -3565,7 +3565,7 @@ address	bytes	tableName	symbol	demangled	source
 0x004dfce0	34	CSimpleBuilding__StartDieProcess	?StartDieProcess@CSimpleBuilding@@UAEHXZ	public: virtual int __thiscall CSimpleBuilding::StartDieProcess(void)	src/SimpleBuilding.cpp
 0x004dfd10	47	CBuilding__StickToGround	?StickToGround@CBuilding@@UAEXXZ	public: virtual void __thiscall CBuilding::StickToGround(void)	src/Building.cpp
 0x004dfd10	47	CBuilding__StickToGround	?StickToGround@CSimpleBuilding@@UAEXXZ	public: virtual void __thiscall CSimpleBuilding::StickToGround(void)	src/SimpleBuilding.cpp
-0x004dfd40	1	5__initorder	_$E41	_$E41	src/SimpleBuilding.cpp
+0x004dfd40	1	initorder_5	_$E41	_$E41	src/SimpleBuilding.cpp
 0x004dfd50	31	ZERO_FVECTOR2__init	_$E35	_$E35	src/SimpleBuilding.cpp
 0x004dfd70	195	ID_FMATRIX2__init	_$E38	_$E38	src/SimpleBuilding.cpp
 0x004dfe40	31	ZERO_FVECTOR__init	_$E22	_$E22	src/SoundManager.cpp
@@ -3799,7 +3799,7 @@ address	bytes	tableName	symbol	demangled	source
 0x004ef120	299	CSubmarine__SpawnBubbles	?SpawnBubbles@CSubmarine@@QAEXXZ	public: void __thiscall CSubmarine::SpawnBubbles(void)	src/Submarine.cpp
 0x004ef250	31	ZERO_FVECTOR__init	_$E5	_$E5	src/SubmarineAI.cpp
 0x004ef270	195	ID_FMATRIX__init	_$E8	_$E8	src/SubmarineAI.cpp
-0x004ef340	311	CSubmarineAI__Unknown9	?Unknown9@CSubmarineAI@@UAEXPAVCEvent@@@Z	public: virtual void __thiscall CSubmarineAI::Unknown9(class CEvent *)	src/SubmarineAI.cpp
+0x004ef340	311	CSubmarineAI__Fight	?Fight@CSubmarineAI@@UAEXPAVCEvent@@@Z	public: virtual void __thiscall CSubmarineAI::Fight(class CEvent *)	src/SubmarineAI.cpp
 0x004ef480	31	ZERO_FVECTOR__init	_$E5	_$E5	src/SubmarineGuide.cpp
 0x004ef4a0	195	ID_FMATRIX__init	_$E8	_$E8	src/SubmarineGuide.cpp
 0x004ef570	25	CSubmarineGuide__ctor	??0CSubmarineGuide@@QAE@PAVCUnit@@@Z	public: __thiscall CSubmarineGuide::CSubmarineGuide(class CUnit *)	src/SubmarineGuide.cpp
@@ -3832,7 +3832,7 @@ address	bytes	tableName	symbol	demangled	source
 0x004f1220	24	CTentacle__GetHeadLength	?GetHeadLength@CTentacle@@QAEMXZ	public: float __thiscall CTentacle::GetHeadLength(void)	src/Tentacle.cpp
 0x004f1240	31	ZERO_FVECTOR__init	_$E5	_$E5	src/TentacleAI.cpp
 0x004f1260	195	ID_FMATRIX__init	_$E8	_$E8	src/TentacleAI.cpp
-0x004f1330	1369	CTentacleAI__Unknown9	?Unknown9@CTentacleAI@@UAEXPAVCEvent@@@Z	public: virtual void __thiscall CTentacleAI::Unknown9(class CEvent *)	src/TentacleAI.cpp
+0x004f1330	1369	CTentacleAI__Fight	?Fight@CTentacleAI@@UAEXPAVCEvent@@@Z	public: virtual void __thiscall CTentacleAI::Fight(class CEvent *)	src/TentacleAI.cpp
 0x004f1890	21	CTentacleAI__HandleEvent	?HandleEvent@CTentacleAI@@UAEXPAVCEvent@@@Z	public: virtual void __thiscall CTentacleAI::HandleEvent(class CEvent *)	src/TentacleAI.cpp
 0x004f18b0	31	ZERO_FVECTOR__init	_$E5	_$E5	src/TentacleGuide.cpp
 0x004f18d0	195	ID_FMATRIX__init	_$E8	_$E8	src/TentacleGuide.cpp
@@ -3922,8 +3922,8 @@ address	bytes	tableName	symbol	demangled	source
 0x004f4620	195	ID_FMATRIX__init	_$E8	_$E8	src/ThunderHead.cpp
 0x004f46f0	59	CThunderHead__Init	?Init@CThunderHead@@UAEXPAVCInitThing@@@Z	public: virtual void __thiscall CThunderHead::Init(class CInitThing *)	src/ThunderHead.cpp
 0x004f4730	237	CThunderHead__InitLegMotion	?InitLegMotion@CThunderHead@@UAEXPAVCInitThing@@@Z	public: virtual void __thiscall CThunderHead::InitLegMotion(class CInitThing *)	src/ThunderHead.cpp
-0x004f4820	6	CMCGillM__Unknown13	?Unknown13@CMCGillM@@UAEHXZ	public: virtual int __thiscall CMCGillM::Unknown13(void)	src/MCGillM.cpp
-0x004f4820	6	CMCGillM__Unknown13	?Unknown13@CMCThunderHead@@UAEHXZ	public: virtual int __thiscall CMCThunderHead::Unknown13(void)	src/ThunderHead.cpp
+0x004f4820	6	CMCGillM__GetStepPhaseLimit	?GetStepPhaseLimit@CMCGillM@@UAEHXZ	public: virtual int __thiscall CMCGillM::GetStepPhaseLimit(void)	src/MCGillM.cpp
+0x004f4820	6	CMCGillM__GetStepPhaseLimit	?GetStepPhaseLimit@CMCThunderHead@@UAEHXZ	public: virtual int __thiscall CMCThunderHead::GetStepPhaseLimit(void)	src/ThunderHead.cpp
 0x004f4830	103	CThunderHead__InitCockpit	?InitCockpit@CThunderHead@@UAEXPAVCInitThing@@@Z	public: virtual void __thiscall CThunderHead::InitCockpit(class CInitThing *)	src/ThunderHead.cpp
 0x004f48a0	128	CThunderHead__InitTargeting	?InitTargeting@CThunderHead@@UAEXXZ	public: virtual void __thiscall CThunderHead::InitTargeting(void)	src/ThunderHead.cpp
 0x004f4920	996	CThunderHead__Move	?Move@CThunderHead@@UAEXXZ	public: virtual void __thiscall CThunderHead::Move(void)	src/ThunderHead.cpp
@@ -4005,14 +4005,14 @@ address	bytes	tableName	symbol	demangled	source
 0x004fa8d0	2452	CUnit__Move	?Move@CUnit@@UAEXXZ	public: virtual void __thiscall CUnit::Move(void)	src/Unit.cpp
 0x004fb270	7	CUnit__Unknown92	?Unknown92@CUnit@@UAEMXZ	public: virtual float __thiscall CUnit::Unknown92(void)	src/Unit.cpp
 0x004fb280	333	CUnit__Unknown4fb280	?Unknown4fb280@CUnit@@QAEXPAVCScheduledEvent@@@Z	public: void __thiscall CUnit::Unknown4fb280(class CScheduledEvent *)	src/Unit.cpp
-0x004fb3d0	300	CUnit__Unknown4fb3d0	?Unknown4fb3d0@CUnit@@QAEHPAV1@@Z	public: int __thiscall CUnit::Unknown4fb3d0(class CUnit *)	src/Unit.cpp
+0x004fb3d0	300	CUnit__CanTargetUnit	?CanTargetUnit@CUnit@@QAEHPAV1@@Z	public: int __thiscall CUnit::CanTargetUnit(class CUnit *)	src/Unit.cpp
 0x004fb500	150	CUnit__CanFireAt	?CanFireAt@CUnit@@QAEHPAV1@H@Z	public: int __thiscall CUnit::CanFireAt(class CUnit *, int)	src/Unit.cpp
-0x004fb5a0	167	CUnit__Unknown4fb5a0	?Unknown4fb5a0@CUnit@@QAEHPAV1@@Z	public: int __thiscall CUnit::Unknown4fb5a0(class CUnit *)	src/Unit.cpp
+0x004fb5a0	167	CUnit__IsTargetInReach	?IsTargetInReach@CUnit@@QAEHPAV1@@Z	public: int __thiscall CUnit::IsTargetInReach(class CUnit *)	src/Unit.cpp
 0x004fb650	28	CUnit__WeaponUnknown509140	?WeaponUnknown509140@CUnit@@QAEXHH@Z	public: void __thiscall CUnit::WeaponUnknown509140(int, int)	src/Unit.cpp
-0x004fb670	261	CUnit__Unknown4fb670	?Unknown4fb670@CUnit@@QAEHPAVCThing@@@Z	public: int __thiscall CUnit::Unknown4fb670(class CThing *)	src/Unit.cpp
+0x004fb670	261	CUnit__CompareTargetRange	?CompareTargetRange@CUnit@@QAEHPAVCThing@@@Z	public: int __thiscall CUnit::CompareTargetRange(class CThing *)	src/Unit.cpp
 0x004fb780	83	CUnit__GetMinRange	?GetMinRange@CUnit@@QAEMVFVector@@@Z	public: float __thiscall CUnit::GetMinRange(class FVector)	src/Unit.cpp
 0x004fb7e0	83	CUnit__GetMaxRange	?GetMaxRange@CUnit@@QAEMVFVector@@@Z	public: float __thiscall CUnit::GetMaxRange(class FVector)	src/Unit.cpp
-0x004fb840	1099	CUnit__Unknown4fb840	?Unknown4fb840@CUnit@@QAEXPAVCThing@@@Z	public: void __thiscall CUnit::Unknown4fb840(class CThing *)	src/Unit.cpp
+0x004fb840	1099	CUnit__SelectWeaponForTarget	?SelectWeaponForTarget@CUnit@@QAEXPAVCThing@@@Z	public: void __thiscall CUnit::SelectWeaponForTarget(class CThing *)	src/Unit.cpp
 0x004fbc90	30	CUnit__GetWeaponUnknownA0_88	?GetWeaponUnknownA0_88@CUnit@@QAEMXZ	public: float __thiscall CUnit::GetWeaponUnknownA0_88(void)	src/Unit.cpp
 0x004fbcb0	839	CUnit__Unknown86	?Unknown86@CUnit@@UAEHXZ	public: virtual int __thiscall CUnit::Unknown86(void)	src/Unit.cpp
 0x004fc000	124	CUnit__Unknown84	?Unknown84@CUnit@@UAEHXZ	public: virtual int __thiscall CUnit::Unknown84(void)	src/Unit.cpp
@@ -4083,16 +4083,16 @@ address	bytes	tableName	symbol	demangled	source
 0x004fe620	31	ZERO_FVECTOR__init	_$E5	_$E5	src/UnitAI.cpp
 0x004fe640	195	ID_FMATRIX__init	_$E8	_$E8	src/UnitAI.cpp
 0x004fe710	788	CUnitAI__ctor	??0CUnitAI@@QAE@PAVCUnit@@PAVCInitThing@@@Z	public: __thiscall CUnitAI::CUnitAI(class CUnit *, class CInitThing *)	src/UnitAI.cpp
-0x004fea30	129	CUnitAI__Unknown5	?Unknown5@CUnitAI@@UAEHXZ	public: virtual int __thiscall CUnitAI::Unknown5(void)	src/UnitAI.cpp
-0x004feac0	278	CUnitAI__Unknown8	?Unknown8@CUnitAI@@UAEXPAVCEvent@@@Z	public: virtual void __thiscall CUnitAI::Unknown8(class CEvent *)	src/UnitAI.cpp
-0x004febe0	123	CUnitAI__Unknown6	?Unknown6@CUnitAI@@UAEHXZ	public: virtual int __thiscall CUnitAI::Unknown6(void)	src/UnitAI.cpp
-0x004fec60	736	CUnitAI__Unknown9	?Unknown9@CUnitAI@@UAEXPAVCEvent@@@Z	public: virtual void __thiscall CUnitAI::Unknown9(class CEvent *)	src/UnitAI.cpp
-0x004fef40	994	CUnitAI__Unknown3	?Unknown3@CUnitAI@@UAEMXZ	public: virtual float __thiscall CUnitAI::Unknown3(void)	src/UnitAI.cpp
+0x004fea30	129	CUnitAI__StartFollowingWaypoints	?StartFollowingWaypoints@CUnitAI@@UAEHXZ	public: virtual int __thiscall CUnitAI::StartFollowingWaypoints(void)	src/UnitAI.cpp
+0x004feac0	278	CUnitAI__FollowWaypoints	?FollowWaypoints@CUnitAI@@UAEXPAVCEvent@@@Z	public: virtual void __thiscall CUnitAI::FollowWaypoints(class CEvent *)	src/UnitAI.cpp
+0x004febe0	123	CUnitAI__StartFighting	?StartFighting@CUnitAI@@UAEHXZ	public: virtual int __thiscall CUnitAI::StartFighting(void)	src/UnitAI.cpp
+0x004fec60	736	CUnitAI__Fight	?Fight@CUnitAI@@UAEXPAVCEvent@@@Z	public: virtual void __thiscall CUnitAI::Fight(class CEvent *)	src/UnitAI.cpp
+0x004fef40	994	CUnitAI__FireAtTarget	?FireAtTarget@CUnitAI@@UAEMXZ	public: virtual float __thiscall CUnitAI::FireAtTarget(void)	src/UnitAI.cpp
 0x004ff330	422	CUnitAI__HandleEvent	?HandleEvent@CUnitAI@@UAEXPAVCEvent@@@Z	public: virtual void __thiscall CUnitAI::HandleEvent(class CEvent *)	src/UnitAI.cpp
-0x004ff4f0	539	CUnitAI__Unknown4	?Unknown4@CUnitAI@@UAEXXZ	public: virtual void __thiscall CUnitAI::Unknown4(void)	src/UnitAI.cpp
-0x004ff710	1096	CUnitAI__Unknown11	?Unknown11@CUnitAI@@UAEPAVCUnit@@XZ	public: virtual class CUnit * __thiscall CUnitAI::Unknown11(void)	src/UnitAI.cpp
-0x004ffb60	72	CUnitAI__Unknown7	?Unknown7@CUnitAI@@UAEHXZ	public: virtual int __thiscall CUnitAI::Unknown7(void)	src/UnitAI.cpp
-0x004ffbb0	538	CUnitAI__Unknown10	?Unknown10@CUnitAI@@UAEXPAVCEvent@@@Z	public: virtual void __thiscall CUnitAI::Unknown10(class CEvent *)	src/UnitAI.cpp
+0x004ff4f0	539	CUnitAI__UpdateTarget	?UpdateTarget@CUnitAI@@UAEXXZ	public: virtual void __thiscall CUnitAI::UpdateTarget(void)	src/UnitAI.cpp
+0x004ff710	1096	CUnitAI__ChooseTarget	?ChooseTarget@CUnitAI@@UAEPAVCUnit@@XZ	public: virtual class CUnit * __thiscall CUnitAI::ChooseTarget(void)	src/UnitAI.cpp
+0x004ffb60	72	CUnitAI__StartFollowingEmitter	?StartFollowingEmitter@CUnitAI@@UAEHXZ	public: virtual int __thiscall CUnitAI::StartFollowingEmitter(void)	src/UnitAI.cpp
+0x004ffbb0	538	CUnitAI__FollowEmitter	?FollowEmitter@CUnitAI@@UAEXPAVCEvent@@@Z	public: virtual void __thiscall CUnitAI::FollowEmitter(class CEvent *)	src/UnitAI.cpp
 0x004ffdd0	38	CUnitAI__Unknown4ffdd0	?Unknown4ffdd0@CUnitAI@@QAEXPAVCUnit@@H@Z	public: void __thiscall CUnitAI::Unknown4ffdd0(class CUnit *, int)	src/UnitAI.cpp
 0x004ffe00	251	CUnitAI__NewSweep	?NewSweep@CUnitAI@@QAEXXZ	public: void __thiscall CUnitAI::NewSweep(void)	src/UnitAI.cpp
 0x004fff00	81	CVBuffer__ctor	??0CVBuffer@@QAE@XZ	public: __thiscall CVBuffer::CVBuffer(void)	src/vbuffer.cpp
@@ -4196,7 +4196,7 @@ address	bytes	tableName	symbol	demangled	source
 0x00504d30	34	CWarspiteDome__Unknown109	?Unknown109@CWarspiteDome@@UAEHXZ	public: virtual int __thiscall CWarspiteDome::Unknown109(void)	src/WarspiteDome.cpp
 0x00504d60	31	ZERO_FVECTOR__init	_$E10	_$E10	src/WarspiteDomeAI.cpp
 0x00504d80	195	ID_FMATRIX__init	_$E13	_$E13	src/WarspiteDomeAI.cpp
-0x00504e50	949	CWarspiteDomeAI__Unknown11	?Unknown11@CWarspiteDomeAI@@UAEPAVCUnit@@XZ	public: virtual class CUnit * __thiscall CWarspiteDomeAI::Unknown11(void)	src/WarspiteDomeAI.cpp
+0x00504e50	949	CWarspiteDomeAI__ChooseTarget	?ChooseTarget@CWarspiteDomeAI@@UAEPAVCUnit@@XZ	public: virtual class CUnit * __thiscall CWarspiteDomeAI::ChooseTarget(void)	src/WarspiteDomeAI.cpp
 0x005056c0	31	ZERO_FVECTOR__init	_$E5	_$E5	src/Waypoint.cpp
 0x005056e0	195	ID_FMATRIX__init	_$E8	_$E8	src/Waypoint.cpp
 0x005057b0	94	CWaypoint__Init	?Init@CWaypoint@@UAEXPAVCInitThing@@@Z	public: virtual void __thiscall CWaypoint::Init(class CInitThing *)	src/Waypoint.cpp
@@ -5247,7 +5247,7 @@ address	bytes	tableName	symbol	demangled	source
 0x0053d760	1981	CDXEngine__DrawDebugCuboid	?DrawDebugCuboid@CDXEngine@@QAEXKAAVFVector@@0VFMatrix@@PAVCDXTexture@@@Z	public: void __thiscall CDXEngine::DrawDebugCuboid(unsigned long, class FVector &, class FVector &, class FMatrix, class CDXTexture *)	src/DXEngine.cpp
 0x0053df40	734	CDXEngine__RenderArrow	?RenderArrow@CDXEngine@@QAEXVFVector@@0K@Z	public: void __thiscall CDXEngine::RenderArrow(class FVector, class FVector, unsigned long)	src/DXEngine.cpp
 0x0053e220	175	CDXEngine__PreRender	?PreRender@CDXEngine@@QAEJPAVCViewport@@@Z	public: long __thiscall CDXEngine::PreRender(class CViewport *)	src/DXEngine.cpp
-0x0053e2d0	1	5__initorder	_$E83	_$E83	src/DXEngine.cpp
+0x0053e2d0	1	initorder_5	_$E83	_$E83	src/DXEngine.cpp
 0x0053e2e0	2519	CDXEngine__Render	?Render@CDXEngine@@QAEJH@Z	public: long __thiscall CDXEngine::Render(int)	src/DXEngine.cpp
 0x0053ecc0	840	CDXEngine__PostRender	?PostRender@CDXEngine@@QAEJPAVCViewport@@@Z	public: long __thiscall CDXEngine::PostRender(class CViewport *)	src/DXEngine.cpp
 0x0053f010	34	CDXEngine__SetBlurAlpha	?SetBlurAlpha@CDXEngine@@QAEXH_N@Z	public: void __thiscall CDXEngine::SetBlurAlpha(int, bool)	src/DXEngine.cpp
@@ -5312,10 +5312,10 @@ address	bytes	tableName	symbol	demangled	source
 0x00542750	31	ZERO_FVECTOR__init	_$E10	_$E10	src/DXImposter.cpp
 0x00542770	195	ID_FMATRIX__init	_$E13	_$E13	src/DXImposter.cpp
 0x00542840	36	sRotations__init	_$E59	_$E59	src/DXImposter.cpp
-0x00542870	1	4__initorder	_$E62	_$E62	src/DXImposter.cpp
-0x00542880	1	5__initorder	_$E65	_$E65	src/DXImposter.cpp
+0x00542870	1	initorder_4	_$E62	_$E62	src/DXImposter.cpp
+0x00542880	1	initorder_5	_$E65	_$E65	src/DXImposter.cpp
 0x00542890	45	sLightDir__init	_$E68	_$E68	src/DXImposter.cpp
-0x005428c0	1	7__initorder	_$E71	_$E71	src/DXImposter.cpp
+0x005428c0	1	initorder_7	_$E71	_$E71	src/DXImposter.cpp
 0x005428d0	178	CDXImposter__InitAll	?InitAll@CDXImposter@@SAHXZ	public: static int __cdecl CDXImposter::InitAll(void)	src/DXImposter.cpp
 0x00542990	159	CDXImposter__ShutdownAll	?ShutdownAll@CDXImposter@@SAXXZ	public: static void __cdecl CDXImposter::ShutdownAll(void)	src/DXImposter.cpp
 0x00542a30	27	CDXImposter__ctor	??0CDXImposter@@QAE@XZ	public: __thiscall CDXImposter::CDXImposter(void)	src/DXImposter.cpp
@@ -5503,7 +5503,7 @@ address	bytes	tableName	symbol	demangled	source
 0x005514a0	110	CRenderInfo__SetDepthBias	?SetDepthBias@CRenderInfo@@QAEXK@Z	public: void __thiscall CRenderInfo::SetDepthBias(unsigned long)	src/renderinfo.cpp
 0x00551510	83	CRenderInfo__GetBiasedProjection	?GetBiasedProjection@CRenderInfo@@QAEXPAU_D3DMATRIX@@@Z	public: void __thiscall CRenderInfo::GetBiasedProjection(struct _D3DMATRIX *)	src/renderinfo.cpp
 0x00551570	31	RENDERQUEUE_ZERO__init	_$E21	_$E21	src/renderqueue.cpp
-0x00551590	1	4__initorder	_$E24	_$E24	src/renderqueue.cpp
+0x00551590	1	initorder_4	_$E24	_$E24	src/renderqueue.cpp
 0x005515a0	42	CRenderQueue__Init	?Init@CRenderQueue@@QAEXXZ	public: void __thiscall CRenderQueue::Init(void)	src/renderqueue.cpp
 0x005515d0	8	CRenderQueue__Reset	?Reset@CRenderQueue@@QAEXXZ	public: void __thiscall CRenderQueue::Reset(void)	src/renderqueue.cpp
 0x005515e0	831	CRenderQueue__RenderBucket	?RenderBucket@CRenderQueue@@QAEXH@Z	public: void __thiscall CRenderQueue::RenderBucket(int)	src/renderqueue.cpp
@@ -5560,7 +5560,7 @@ address	bytes	tableName	symbol	demangled	source
 0x00555b10	195	ID_FMATRIX__init	_$E8	_$E8	src/DXSpriteRenderer.cpp
 0x00555be0	1979	CDXSpriteRenderer__DrawSprite	?DrawSprite@CDXSpriteRenderer@@SAXMMMPAVCDXTexture@@W4ESpriteAlignment@@W4ESpriteType@@MMKMMMMMM@Z	public: static void __cdecl CDXSpriteRenderer::DrawSprite(float, float, float, class CDXTexture *, enum ESpriteAlignment, enum ESpriteType, float, float, unsigned long, float, float, float, float, float, float)	src/DXSpriteRenderer.cpp
 0x005563d0	78	CDXSpriteRenderer__DrawColouredSprite	?DrawColouredSprite@CDXSpriteRenderer@@SAXMMMPAVCDXTexture@@KMMW4ESpriteAlignment@@W4ESpriteType@@MM@Z	public: static void __cdecl CDXSpriteRenderer::DrawColouredSprite(float, float, float, class CDXTexture *, unsigned long, float, float, enum ESpriteAlignment, enum ESpriteType, float, float)	src/DXSpriteRenderer.cpp
-0x00556420	1	1__initorder	_$E17	_$E17	src/DXSurf.cpp
+0x00556420	1	initorder_1	_$E17	_$E17	src/DXSurf.cpp
 0x00556430	29	SURF_METHOD__init	_$E22	_$E22	src/DXSurf.cpp
 0x00556450	10	SURF_METHOD__exit	_$E20	_$E20	src/DXSurf.cpp
 0x00556460	16	CDXSurf__ctor	??0CDXSurf@@QAE@XZ	public: __thiscall CDXSurf::CDXSurf(void)	src/DXSurf.cpp

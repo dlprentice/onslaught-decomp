@@ -41,6 +41,17 @@ HEADER_FIELDS = [   # (name, offset from the PE signature, struct format)
 MASKED = {"TimeDateStamp"}
 
 
+def whole_file_equal_masked(retail_bytes: bytes, cand_bytes: bytes) -> bool:
+    """True iff the complete raw PE files are byte-for-byte identical except for the 4-byte PE TimeDateStamp."""
+    if len(retail_bytes) != len(cand_bytes) or len(retail_bytes) < 0x40:
+        return False
+    pe_r = struct.unpack_from("<I", retail_bytes, 0x3C)[0]
+    pe_c = struct.unpack_from("<I", cand_bytes, 0x3C)[0]
+    if pe_r != pe_c or pe_r + 12 > len(retail_bytes):
+        return False
+    return retail_bytes[:pe_r + 8] == cand_bytes[:pe_r + 8] and retail_bytes[pe_r + 12:] == cand_bytes[pe_r + 12:]
+
+
 def header(image: PeImage) -> dict[str, object]:
     pe = struct.unpack_from("<I", image.data, 0x3C)[0]
     out = {}
@@ -100,6 +111,16 @@ def read_map(path: Path) -> dict[str, tuple[int, str]]:
     return out
 
 
+def read_map_by_object(path: Path) -> dict[tuple[str, str], int]:
+    """VC6 /MAP publics keyed by (object_lower, symbol) so same-named statics across objects stay distinct."""
+    out: dict[tuple[str, str], int] = {}
+    for line in path.read_text(errors="replace").splitlines():
+        m = MAP_LINE.match(line)
+        if m and m.group(1) != "0000":
+            out[( (m.group(7) or "").lower(), m.group(3) )] = int(m.group(4), 16)
+    return out
+
+
 def longest_increasing(values: list[int]) -> int:
     import bisect
     tails: list[int] = []
@@ -109,13 +130,46 @@ def longest_increasing(values: list[int]) -> int:
     return len(tails)
 
 
-def compare_symbols(publics: dict[str, tuple[int, str]], implied: dict[str, int], functions: dict[str, int]) -> dict:
+def compare_symbols(publics: dict[str, tuple[int, str]], implied: dict[str, int], functions: dict[str, int],
+                    functions_by_object: dict[str, int] | None = None,
+                    publics_by_object: dict[tuple[str, str], int] | None = None,
+                    static_functions_by_object: set[str] | None = None) -> dict:
     def tally(want: dict[str, int]) -> dict:
         seen = [k for k in want if k in publics]
         ok = [k for k in seen if publics[k][0] == want[k]]
         bad = [k for k in seen if publics[k][0] != want[k]]
         return {"expected": len(want), "in_map": len(seen), "at_retail_address": len(ok),
                 "elsewhere": [(k, f"{publics[k][0]:08x}", f"{want[k]:08x}") for k in bad[:20]]}
+    if functions_by_object:
+        statics = set(static_functions_by_object or ())
+        p_by_obj = publics_by_object if publics_by_object is not None else {
+            (ob.lower(), sym): addr for sym, (addr, ob) in publics.items()
+        }
+        seen_pairs: list[tuple[int, int]] = []
+        ok_n = 0
+        bad_rows: list[tuple[str, str, str]] = []
+        for key, want_addr in functions_by_object.items():
+            obj, sep, sym = key.partition("::")
+            if not sep:
+                continue
+            got = p_by_obj.get((obj.lower(), sym))
+            if got is None and key not in statics and sym in publics:
+                got = publics[sym][0]
+            if got is None:
+                continue
+            seen_pairs.append((got, want_addr))
+            if got == want_addr:
+                ok_n += 1
+            elif len(bad_rows) < 20:
+                bad_rows.append((key, f"{got:08x}", f"{want_addr:08x}"))
+        fn_tally = {
+            "expected": len(functions_by_object),
+            "in_map": len(seen_pairs),
+            "at_retail_address": ok_n,
+            "elsewhere": bad_rows,
+            "in_retail_order": longest_increasing([r for _c, r in sorted(seen_pairs)]),
+        }
+        return {"implied_symbols": tally(implied), "annotated_functions": fn_tally}
     out = {"implied_symbols": tally(implied), "annotated_functions": tally(functions)}
     # order: the annotated functions sorted by their linked address; the longest run in retail's address order
     seen = sorted((publics[k][0], functions[k]) for k in functions if k in publics)
@@ -216,10 +270,30 @@ def write_expected(out: Path) -> None:
         if obj.exists():
             objects[src] = obj
     results, checker = decomp.check(objects)
-    functions = {r.symbol: r.address for r in results if r.symbol and r.status != "unplaced"}
+    object_of = {str(src.relative_to(decomp.ROOT)): obj.name.lower() for src, obj in objects.items()}
+    matched = [r for r in results if r.symbol and r.status == "match"]
+    ext_addrs: dict[str, set[int]] = {}
+    for r in matched:
+        if getattr(r, "external", True):
+            ext_addrs.setdefault(r.symbol, set()).add(r.address)
+    functions = {sym: next(iter(addrs)) for sym, addrs in ext_addrs.items() if len(addrs) == 1}
+    functions_by_object = {}
+    static_functions_by_object = []
+    for r in matched:
+        src_key = r.source.split(":")[0]
+        if src_key in object_of:
+            k = f"{object_of[src_key]}::{r.symbol}"
+            functions_by_object[k] = r.address
+            if not getattr(r, "external", True):
+                static_functions_by_object.append(k)
     implied = {k: next(iter(v)) for k, v in checker.discovered.items() if len(v) == 1}
-    out.write_text(json.dumps({"functions": functions, "implied": implied}, indent=0, sort_keys=True) + "\n")
-    print(f"{out}: {len(functions)} functions, {len(implied)} implied symbols from {len(objects)} objects")
+    out.write_text(json.dumps({
+        "functions": functions,
+        "functions_by_object": functions_by_object,
+        "static_functions_by_object": sorted(set(static_functions_by_object)),
+        "implied": implied,
+    }, indent=0, sort_keys=True) + "\n")
+    print(f"{out}: {len(functions_by_object)} functions, {len(implied)} implied symbols from {len(objects)} objects")
 
 
 def main() -> None:
@@ -243,15 +317,21 @@ def main() -> None:
     report = {"header_equal": sum(v["equal"] for v in head.values()), "header_fields": len(head),
               "header_differences": {k: v for k, v in head.items() if not v["equal"]},
               "sections": compare_sections(retail, cand, a.diffs)}
-    report["whole_file_equal_masked"] = (report["header_equal"] == len(head) and
-                                         all(r["equal"] == r["bytes"] for r in report["sections"]) and
-                                         len(retail.data) == len(cand.data))
+    report["whole_file_equal_masked"] = whole_file_equal_masked(retail.data, cand.data)
     report["imports"] = compare_imports(import_table(retail), import_table(cand))
     report["resources"] = compare_resources(resources(retail), resources(cand))
     if a.map:
         publics = read_map(a.map)
+        publics_by_object = read_map_by_object(a.map)
         expected = json.loads(a.expected.read_text()) if a.expected else {"functions": {}, "implied": {}}
-        report["symbols"] = compare_symbols(publics, expected["implied"], expected["functions"])
+        report["symbols"] = compare_symbols(
+            publics,
+            expected["implied"],
+            expected["functions"],
+            functions_by_object=expected.get("functions_by_object"),
+            publics_by_object=publics_by_object,
+            static_functions_by_object=set(expected.get("static_functions_by_object", ())),
+        )
     print(f"header: {report['header_equal']} of {report['header_fields']} fields equal (timestamp masked)")
     for k, v in report["header_differences"].items():
         print(f"  {k}: retail {v['retail']} candidate {v['candidate']}")

@@ -15,14 +15,19 @@ WITNESS is one of:
 Findings: DrawDebugStuff and BuildDeviceList are exactly periodic in k with period 64 (one declaration = one
 32-id block, 64 x 32 = 2048 ids, the rotl16(id, 5) field-symbol key period); DrawDebugStuff has no margin (k = +1 and -1 fail).
 
-CDamageTexture::Load (dmg) passes for every k in 0..63 at its anchor: dead declarations in damage.cpp
-do not move it, but a change inside the precompiled header does (CMemoryManager's destructor moved out of
-MemoryManager.h's class cost it 219 bytes while the other four still passed), so it is a state check (--state-only).
+Use --state-only for CDamageTexture::Load (dmg) when checking precompiled header changes. Older sweeps
+appended declarations to #include directives. Repeat those sweeps before relying on their reported windows.
 
-Run one instance per checkout (a checkout owns one Wine prefix; a check compiles one file). State per k is the witness rows'
-status words from `decomp.py check src/FILE.cpp`: PASS when every witness row says `match`.
+Run one instance per checkout. Use --state-only to check the current source without editing it.
+Each k passes when the check completes and every reported witness row matches. Exit 0 if any k passes,
+1 if none pass, or 2 if the check fails to run or reports no witness function. An error stops the scan.
 """
-import argparse, json, re, subprocess, sys, time
+import argparse
+import json
+import re
+import subprocess
+import sys
+import time
 from pathlib import Path
 
 W = {
@@ -36,17 +41,28 @@ W = {
 
 def anchor_line(lines: list[str], spec: dict, where: str = "spec") -> int:
     """Index of the line after which the dead declarations go."""
-    if where == "first":
-        return [i for i, l in enumerate(lines) if re.match(r"\s*#\s*include", l)][0]
-    if where == "last":
-        return [i for i, l in enumerate(lines) if re.match(r"\s*#\s*include", l)][-1]
-    if spec["anchor"]:
+    if where == "spec" and spec["anchor"]:
         hits = [i for i, l in enumerate(lines) if re.match(spec["anchor"], l)]
         if len(hits) != 1:
             raise SystemExit(f"anchor for {spec['file']} matches {len(hits)} lines")
         return hits[0]
     inc = [i for i, l in enumerate(lines) if re.match(r"\s*#\s*include", l)]
-    return inc[-1]
+    if not inc:
+        raise SystemExit(f"no #include in {spec['file']}")
+    return inc[0] if where == "first" else inc[-1]
+
+
+def probe_offset(original: bytes, spec: dict, where: str) -> int:
+    """Find a byte offset that keeps the line numbers and the original line endings."""
+    # Latin-1 maps each input byte to one character, so indices are byte offsets.
+    lines = original.decode("latin-1").splitlines(keepends=True)
+    at = anchor_line(lines, spec, where)
+    if where == "spec" and spec["anchor"]:
+        return sum(map(len, lines[:at])) + re.match(spec["anchor"], lines[at]).end()
+    # Anything appended to #include belongs to the directive or its trailing comment.
+    if at + 1 >= len(lines) or lines[at + 1].lstrip().startswith("#"):
+        raise ValueError(f"{spec['file']}:{at + 1}: no room after #include without moving source lines")
+    return sum(map(len, lines[:at + 1]))
 
 
 def parse_range(s: str) -> list[int]:
@@ -68,66 +84,95 @@ def judge(stdout: str, stderr: str, spec: dict) -> dict:
         parts = line.split()
         if len(parts) < 3:
             continue
-        if parts[0] == "vtable" and "CPDTimeline" in line:
-            status["vtable:" + " ".join(parts[1:-1])] = parts[-1]
-        elif re.fullmatch(r"[0-9a-f]{8}", parts[1]):
-            if any(parts[1] == k or (k in line and not re.fullmatch(r"[0-9a-f]{8}", k)) for k in spec["rows"]):
-                status[parts[1]] = parts[0]
-    ok = (not failed) and bool(status) and all(v == "match" for k, v in status.items() if not k.startswith("vtable"))
-    ok = ok and all(v == "match" for k, v in status.items() if k.startswith("vtable"))
-    return {"compile_failed": failed, "rows": status, "pass": ok}
+        if parts[0] == "vtable" and "CPDTimeline" in spec["rows"]:
+            name, _, verdict = line.split(None, 1)[1].partition(": ")
+            if "CPDTimeline" not in name:
+                continue
+            key = f"vtable:{name}:"
+        elif re.fullmatch(r"[0-9a-f]{8}", parts[1]) and any(
+                parts[1] == k or (k in line and not re.fullmatch(r"[0-9a-f]{8}", k)) for k in spec["rows"]):
+            key, verdict = parts[1], parts[0]
+        else:
+            continue
+        # Several symbols can share an address. Keep the first mismatch even if a later alias matches.
+        if status.get(key, "match") == "match":
+            status[key] = verdict
+    result = {"compile_failed": failed, "rows": status, "pass": False}
+    if failed:
+        result["error"] = "compile failed"
+    elif not any(not key.startswith("vtable:") for key in status):
+        result["error"] = "no witness function reported"
+    else:
+        result["pass"] = all(v == "match" for v in status.values())
+    return result
 
 
 def check(wt: Path, spec: dict) -> dict:
-    r = subprocess.run([sys.executable, "-B", "tools/decomp.py", "check", f"src/{spec['file']}"], cwd=wt,
-                       capture_output=True, text=True, timeout=3000)
-    return judge(r.stdout, r.stderr, spec)
+    try:
+        r = subprocess.run([sys.executable, "-B", "tools/decomp.py", "check", "--allow-mismatch", f"src/{spec['file']}"],
+                           cwd=wt, capture_output=True, text=True, timeout=3000)
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        print(exc, file=sys.stderr)
+        return {"compile_failed": False, "rows": {}, "pass": False, "error": "could not complete decomp.py check"}
+    result = judge(r.stdout, r.stderr, spec)
+    if r.returncode:
+        # Diagnostics can contain local paths. Keep them out of the JSON report.
+        print((r.stderr or r.stdout).rstrip(), file=sys.stderr)
+        result["error"] = f"decomp.py check exited with status {r.returncode}"
+        result["pass"] = False
+    return result
 
 
-def main(argv=None) -> None:
+def main(argv=None) -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("checkout", type=Path)
     ap.add_argument("witness", choices=W)
-    ap.add_argument("--k", default="0-40")
+    ap.add_argument("--k", type=parse_range, default="0-40")
     ap.add_argument("--state-only", action="store_true")
     ap.add_argument("--where", choices=("spec", "first", "last"), default="spec", help="insertion point: the witness anchor, after the first #include (common.h), or after the last")
     ap.add_argument("--json", type=Path)
     a = ap.parse_args(argv)
     wt, spec = a.checkout.resolve(), W[a.witness]
     path = wt / "src" / spec["file"]
-    ks = [0] if a.state_only else parse_range(a.k)
+    ks = [0] if a.state_only else a.k
+    if not ks:
+        ap.error("--k must select at least one value")
     orig_bytes = None
-    lines = None
-    at = None
     dirty = False
-    if any(k != 0 for k in ks):
-        orig_bytes = path.read_bytes()
-        lines = orig_bytes.decode("latin-1").split("\n")
-        at = anchor_line(lines, spec, a.where)
+    if any(ks):
+        try:
+            orig_bytes = path.read_bytes()
+            offset = probe_offset(orig_bytes, spec, a.where)
+        except (OSError, ValueError, SystemExit) as exc:
+            ap.error(str(exc))
     results = {}
     try:
         for k in ks:
             if k:
-                decl = "".join(f" void PchProbeDecl{i}();" for i in range(k))
-                new = list(lines)
-                new[at] = new[at] + decl
-                path.write_bytes("\n".join(new).encode("latin-1"))
+                decl = "".join(f" void PchProbeDecl{i}();" for i in range(k)).encode("ascii")
                 dirty = True
+                path.write_bytes(orig_bytes[:offset] + decl + orig_bytes[offset:])
             elif dirty and orig_bytes is not None:
                 path.write_bytes(orig_bytes)
                 dirty = False
             t0 = time.time()
             res = check(wt, spec)
             results[k] = res
-            print(f"{a.witness} k={k:<3} {'PASS' if res['pass'] else 'FAIL'} {res['rows']} {'(compile failed)' if res['compile_failed'] else ''} {time.time()-t0:.0f}s", flush=True)
+            if "error" in res:
+                print(f"{a.witness} k={k} ERROR: {res['error']}", file=sys.stderr)
+                break
+            print(f"{a.witness} k={k:<3} {'PASS' if res['pass'] else 'FAIL'} {res['rows']} {time.time()-t0:.0f}s", flush=True)
     finally:
         if dirty and orig_bytes is not None:
             path.write_bytes(orig_bytes)
     passing = [k for k, v in results.items() if v["pass"]]
-    print(f"{a.witness}: passing k = {passing}")
     if a.json:
         a.json.write_text(json.dumps({"witness": a.witness, "results": results, "passing": passing}, indent=1))
+    if any("error" in result for result in results.values()):
+        return 2
+    print(f"{a.witness}: passing k = {passing}")
+    return 0 if passing else 1
 
 
 if __name__ == "__main__":
-    main()
+    sys.exit(main())

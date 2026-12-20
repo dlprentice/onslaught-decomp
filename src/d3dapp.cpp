@@ -2045,6 +2045,6 @@ void CD3DApplication::UpdateScreenShape()	// FUNCTION: 0x0052c780
 }
 
 #endif
-// STAND-IN (link layout): retail's 320 unreferenced .bss bytes at the end of this object; no code in the specimen addresses them (an
+// STAND-IN (link-layout): retail's 320 unreferenced .bss bytes at the end of this object; no code in the specimen addresses them (an
 // end-stage concession, applied 2026-10-16; sized from the data-event alignment measurement).
 char gLinkBss_d3dapp[320] = { 0 };

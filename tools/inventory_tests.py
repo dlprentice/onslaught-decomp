@@ -178,5 +178,186 @@ class OwnersAndSanitization(unittest.TestCase):
         self.assertNotIn("nonexistent-unset", str(stopped.exception))
 
 
+class ExactCoffComparisonAndAlignment(unittest.TestCase):
+    def test_compare_coff_item_never_reclassifies_non_relocated_opcode_diff_as_ref(self):
+        # mov eax, 0x00401000 (b8 00 10 40 00) vs mov ecx, 0x00401000 (b9 00 10 40 00) with relocation at offset 1..5.
+        # Byte 0 (opcode) is NOT inside any COFF relocation so it MUST remain content (2), never reclassified as ref!
+        rr = bytes.fromhex("b800104000c3")
+        oo = bytes.fromhex("b900204000c3")
+        exact_relocs = [(1, 4, 6)]
+        mask = inventory.compare_coff_item(
+            rr, oo, 0x401000, 0x402000, exact_relocs,
+            translate=lambda r: r + 0x1000 if r == 0x401000 else None,
+            in_image=lambda v: 0x400000 <= v < 0x500000,
+        )
+        self.assertEqual(mask[0], 2)         # opcode diff -> content
+        self.assertEqual(mask[2], 1)         # relocated byte pointing to corresponding target -> ref
+        self.assertEqual(mask[5], 0)         # identical ret -> 0
+
+    def test_pure_alignment_gap_rejects_code_with_embedded_zeros(self):
+        self.assertTrue(inventory.is_pure_alignment_gap(b"\x90\x90\x90\x90"))
+        self.assertTrue(inventory.is_pure_alignment_gap(b"\xcc\x00\x90"))
+        self.assertFalse(inventory.is_pure_alignment_gap(b"\x8b\x0d\x00\x00"))
+        self.assertFalse(inventory.is_pure_alignment_gap(b"\x90" * 16))
+        self.assertFalse(inventory.is_pure_alignment_gap(b""))
+
+    def test_coff_extent_rejects_unknown_and_overlapping_data_relocs(self):
+        sym = types.SimpleNamespace(name="A", section=1, value=0, storage=2)
+        sec_unk = types.SimpleNamespace(name=".data", data=b"\0" * 8, relocs=[(0, 0, 999)])
+        with self.assertRaisesRegex(ValueError, "unsupported data relocation"):
+            inventory.coff_extent(types.SimpleNamespace(sections={1: sec_unk}, symbols={0: sym}), sym)
+        sec_dup = types.SimpleNamespace(name=".data", data=b"\0" * 8, relocs=[(0, 0, 6), (2, 0, 6)])
+        with self.assertRaisesRegex(ValueError, "duplicate or overlapping"):
+            inventory.coff_extent(types.SimpleNamespace(sections={1: sec_dup}, symbols={0: sym}), sym)
+
+    def test_verify_funclet_coff_rejects_unknown_reloc_and_wrong_destructor_target(self):
+        # jmp rel32 to destructor at 0x401200 from retail_va 0x5d2000: disp = 0x401200 - 0x5d2005
+        dtor_sym = types.SimpleNamespace(name="??1CFoo@@QAE@XZ", section=0, value=0, storage=2)
+        disp_right = (0x401200 - 0x5d2005) & 0xFFFFFFFF
+        disp_wrong = (0x401300 - 0x5d2005) & 0xFFFFFFFF
+        ret_right = b"\xe9" + struct.pack("<I", disp_right)
+        ret_wrong = b"\xe9" + struct.pack("<I", disp_wrong)
+        check_target = lambda c, s, rt, va, ao: (rt == 0x401200, f"expected 0x401200, got 0x{rt:08x}")
+        # 1. Valid reloc + right destructor passes
+        sec_ok = types.SimpleNamespace(name=".text$x", data=b"\xe9\0\0\0\0", relocs=[(1, 0, 0x14)])
+        coff = types.SimpleNamespace(path=Path("foo.obj"), sections={1: sec_ok}, symbols={0: dtor_sym})
+        ok, res = inventory.verify_funclet_coff(coff, sec_ok, 0, 5, 0x5d2000, ret_right, check_target)
+        self.assertTrue(ok, res)
+        # 2. Wrong destructor target MUST FAIL even though opcode bytes match!
+        ok_w, reason_w = inventory.verify_funclet_coff(coff, sec_ok, 0, 5, 0x5d2000, ret_wrong, check_target)
+        self.assertFalse(ok_w)
+        self.assertIn("0x401200", reason_w)
+        # 3. Unknown relocation type 999 MUST FAIL!
+        sec_bad_typ = types.SimpleNamespace(name=".text$x", data=b"\xe9\0\0\0\0", relocs=[(1, 0, 999)])
+        ok_u, reason_u = inventory.verify_funclet_coff(coff, sec_bad_typ, 0, 5, 0x5d2000, ret_right, check_target)
+        self.assertFalse(ok_u)
+        self.assertIn("unsupported funclet relocation", reason_u)
+
+    def test_verify_eh_stub_pair_rejects_bad_candidate_opcode_magic_handler_and_unwind_map(self):
+        mem = {}
+        def put(va, b):
+            for i, x in enumerate(b):
+                mem[va + i] = x
+        rb = lambda va, n: bytes(mem.get(va + i, 0) for i in range(n))
+        in_img = lambda va: 0x400000 <= va < 0x700000
+        handler = 0x55d721
+        prologue = b"\x55\x8b\xec\x83\xec\x04\x53\x56\x57\xfc\x89\x45\xfc\x33\xc0\x50"
+        put(handler, prologue)
+        r_stub, o_stub = 0x5d2000, 0x5d2020
+        r_fi, o_fi = 0x600000, 0x600100
+        r_um, o_um = 0x600200, 0x600300
+        r_disp = (handler - (r_stub + 10)) & 0xFFFFFFFF
+        o_disp = (handler - (o_stub + 10)) & 0xFFFFFFFF
+        r_bytes = b"\xb8" + struct.pack("<I", r_fi) + b"\xe9" + struct.pack("<I", r_disp)
+        o_bytes = b"\xb8" + struct.pack("<I", o_fi) + b"\xe9" + struct.pack("<I", o_disp)
+        put(r_fi, struct.pack("<7I", 0x19930520, 1, r_um, 0, 0, 0, 0))
+        put(o_fi, struct.pack("<7I", 0x19930520, 1, o_um, 0, 0, 0, 0))
+        put(r_um, struct.pack("<iI", -1, 0x5d2100))
+        put(o_um, struct.pack("<iI", -1, 0x5d2200))
+        # Valid pair passes
+        ok, *_ = inventory.verify_eh_stub_pair(r_stub, o_stub, r_bytes, o_bytes, rb, rb, in_img, {handler}, prologue)
+        self.assertTrue(ok)
+        # Bad candidate opcode fails
+        ok_op, *_ = inventory.verify_eh_stub_pair(r_stub, o_stub, r_bytes, b"\x90" * 10, rb, rb, in_img, {handler}, prologue)
+        self.assertFalse(ok_op)
+        # Bad candidate FuncInfo magic fails
+        put(o_fi, struct.pack("<7I", 0xDEADBEEF, 1, o_um, 0, 0, 0, 0))
+        ok_m, *_ = inventory.verify_eh_stub_pair(r_stub, o_stub, r_bytes, o_bytes, rb, rb, in_img, {handler}, prologue)
+        self.assertFalse(ok_m)
+        # Mismatched UnwindMap toState fails
+        put(o_fi, struct.pack("<7I", 0x19930520, 1, o_um, 0, 0, 0, 0))
+        put(o_um, struct.pack("<iI", 0, 0x5d2200))
+        ok_u, *_ = inventory.verify_eh_stub_pair(r_stub, o_stub, r_bytes, o_bytes, rb, rb, in_img, {handler}, prologue)
+        self.assertFalse(ok_u)
+        # Empty our_cxx_handlers fails (never skips handler check)
+        put(o_um, struct.pack("<iI", -1, 0x5d2200))
+        ok_empty, *_ = inventory.verify_eh_stub_pair(r_stub, o_stub, r_bytes, o_bytes, rb, rb, in_img, set(), prologue)
+        self.assertFalse(ok_empty)
+        # Mismatched nIPMapEntries fails
+        put(o_fi, struct.pack("<7I", 0x19930520, 1, o_um, 0, 0, 2, 0))
+        ok_ip, *_ = inventory.verify_eh_stub_pair(r_stub, o_stub, r_bytes, o_bytes, rb, rb, in_img, {handler}, prologue)
+        self.assertFalse(ok_ip)
+        # Out-of-image UnwindMap action fails
+        put(o_fi, struct.pack("<7I", 0x19930520, 1, o_um, 0, 0, 0, 0))
+        put(o_um, struct.pack("<iI", -1, 0xDEADBEEF))
+        ok_act, *_ = inventory.verify_eh_stub_pair(r_stub, o_stub, r_bytes, o_bytes, rb, rb, in_img, {handler}, prologue)
+        self.assertFalse(ok_act)
+
+    def test_main_exits_nonzero_on_unexplained_bytes_or_funclet_failure_unless_allow_gaps(self):
+        bad_report = {
+            "root_causes": {},
+            "bss_split": {"difference": 0},
+            "byte_accounting": {
+                "game_text_unexplained_bytes": 16,
+                "funclet_mismatched_count": 1,
+                "funclet_unverified_count": 0,
+                "unexplained_by_section": {".text": 16, ".rdata": 0, ".data": 0},
+            },
+        }
+        with tempfile.TemporaryDirectory() as d, patch.object(inventory, "run", return_value=bad_report):
+            with self.assertRaisesRegex(SystemExit, "inventory failed"):
+                inventory.main(["--link", d, "--out", d])
+            inventory.main(["--link", d, "--out", d, "--allow-gaps"])
+        # Unaccounted .rdata/.data span outside ACCOUNTED_UNREFERENCED_DATA_SPANS must also fail!
+        bad_data_report = {
+            "root_causes": {},
+            "bss_split": {"difference": 0},
+            "byte_accounting": {
+                "game_text_unexplained_bytes": 0,
+                "funclet_mismatched_count": 0,
+                "funclet_unverified_count": 0,
+                "unexplained_by_section": {".text": 0, ".rdata": 4, ".data": 0},
+                "unexplained_spans": [{"section": ".rdata", "start": "0x005d9000", "end_exclusive": "0x005d9004", "bytes": 4}],
+            },
+        }
+        with tempfile.TemporaryDirectory() as d, patch.object(inventory, "run", return_value=bad_data_report):
+            with self.assertRaisesRegex(SystemExit, "unaccounted data span"):
+                inventory.main(["--link", d, "--out", d])
+
+    def test_accounting_gates_catch_rsrc_bss_eh_span_sum_and_bucket_regressions(self):
+        base_ba = {
+            "game_text_unexplained_bytes": 0,
+            "funclet_mismatched_count": 0,
+            "funclet_unverified_count": 0,
+            "eh_stubs_failed_count": 0,
+            "eh_stubs_unpaired_count": 0,
+            "resources_equal_rebased": True,
+            "bss_ours_nonzero_bytes": 0,
+            "header_diff_bytes": 354,
+            "third_party_library_delta_bytes": 2849,
+            "displaced_content_bytes": 174,
+            "between_items_content_bytes": 459,
+            "content_items_bytes": 209,
+            "unexplained_by_section": {"headers": 0, ".text": 0, ".rdata": 0, ".data": 0, ".rsrc": 0},
+            "unexplained_spans": [],
+        }
+        self.assertEqual(inventory.check_accounting_gates({"byte_accounting": base_ba}), [])
+        for key, val, needle in (
+            ("resources_equal_rebased", False, ".rsrc differs"),
+            ("bss_ours_nonzero_bytes", 4, "non-zero candidate .bss"),
+            ("eh_stubs_failed_count", 1, "failed EH stub"),
+            ("eh_stubs_unpaired_count", 1, "unpaired EH stub"),
+            ("header_diff_bytes", 355, "header diff"),
+            ("third_party_library_delta_bytes", 2850, "third-party library delta"),
+            ("displaced_content_bytes", 175, "displaced content"),
+            ("between_items_content_bytes", 460, "between-items content"),
+            ("content_items_bytes", 210, "content items"),
+        ):
+            mut = dict(base_ba, **{key: val})
+            probs = inventory.check_accounting_gates({"byte_accounting": mut})
+            self.assertTrue(any(needle in p for p in probs), (key, probs))
+        # Span sum mismatch against section counter MUST fail!
+        mut_sum = dict(base_ba, unexplained_by_section={"headers": 0, ".text": 0, ".rdata": 4, ".data": 0, ".rsrc": 0},
+                       unexplained_spans=[])
+        probs_sum = inventory.check_accounting_gates({"byte_accounting": mut_sum})
+        self.assertTrue(any("span sum mismatch" in p for p in probs_sum), probs_sum)
+        # Missing byte_accounting or missing required key MUST fail loudly instead of defaulting to pass!
+        self.assertTrue(inventory.check_accounting_gates({}))
+        mut_missing = dict(base_ba)
+        del mut_missing["resources_equal_rebased"]
+        probs_miss = inventory.check_accounting_gates({"byte_accounting": mut_missing})
+        self.assertTrue(any("missing required byte_accounting key" in p for p in probs_miss), probs_miss)
+
+
 if __name__ == "__main__":
     unittest.main()

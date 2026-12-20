@@ -147,6 +147,11 @@ PROVEN_LIBRARY_SYMBOLS = {
     "__CIfmod": 0x0055E3EA, "_fmod": 0x0055E3E0,
     "__CIpow": 0x0055FA40, "_pow": 0x0055FA59,
     "_floor": 0x0055DFE7, "_ceil": 0x0055EB3D,
+    # Case-insensitive string comparisons: retail calls _mbsicmp and _stricmp at distinct CRT entries.
+    "__mbsicmp": 0x0055F8A1,
+    "__stricmp": 0x00568390, "_stricmp": 0x00568390,
+    "__strnicmp": 0x0056E170, "_strnicmp": 0x0056E170,
+    "__wcsicmp": 0x005D04EC,
     # Throwing array constructor iterator: complete pinned LIBCMT ehvecctr.obj
     # text/scope sections and their fixed CRT owners, October 3 recheck.
     "??_L@YGXPAXIHP6EX0@Z1@Z": 0x0055DC20,
@@ -158,6 +163,10 @@ PROVEN_LIBRARY_SYMBOLS = {
     "_D3DXMatrixInverse@12": 0x00576E0A,
     "_D3DXMatrixTranslation@16": 0x00577267,
 }
+PROVEN_LIBRARY_ADDRS: dict[int, set[str]] = {}
+for _lib_sym, _lib_addr in PROVEN_LIBRARY_SYMBOLS.items():
+    PROVEN_LIBRARY_ADDRS.setdefault(_lib_addr, set()).add(_lib_sym)
+CRT_VTABLES = frozenset({"type_info"})
 ANNOTATION = re.compile(r"^\s*//\s*FUNCTION:\s*(0x[0-9a-fA-F]{8})(?:\s+(\S+))?\s*$")
 # A trailing annotation on the definition line itself, which keeps a seeded file's line numbers intact
 # (its __LINE__ values are compiled into the retail code).
@@ -342,30 +351,63 @@ def no_pch() -> set[str]:
             if line.strip() and not line.startswith("#")}
 
 
+def _resolve_include(inc_name: str, from_dir: Path, src_root: Path) -> Path | None:
+    """Resolve a quoted #include relative to the including file's directory first, then src/ (case-insensitive)."""
+    rel_parts = [p for p in inc_name.replace("\\", "/").split("/") if p and p != "."]
+    if not rel_parts:
+        return None
+    for base in (from_dir, src_root):
+        cur = base
+        ok = True
+        for part in rel_parts:
+            if part == "..":
+                cur = cur.parent
+                continue
+            if not cur.is_dir():
+                ok = False
+                break
+            hit = next((f for f in cur.iterdir() if f.name.lower() == part.lower()), None)
+            if hit is None:
+                ok = False
+                break
+            cur = hit
+        if ok and cur.is_file():
+            return cur
+    return None
+
+
 def pch_file() -> Path:
     """The PCH for the current headers and flags, built when missing. It is named by a digest of what it holds:
     common.h's closure of quoted includes, the flags, the toolchain pin and the compiler's paths (a PCH records the
     paths of the headers it read, and one used under other paths changes the code compiled with it)."""
-    seen, todo = [], ["common.h"]
+    src_root = ROOT / "src"
+    seen: dict[str, Path | None] = {}
+    todo: list[tuple[str, Path]] = [("common.h", src_root)]
     while todo:
-        name = todo.pop()
-        if name.lower() in (n.lower() for n in seen):
+        name, base_dir = todo.pop()
+        path = _resolve_include(name, base_dir, src_root)
+        key = (path.relative_to(ROOT).as_posix().lower() if path and path.is_relative_to(ROOT) else name.lower())
+        if key in seen:
             continue
-        seen.append(name)
-        path = next((f for f in (ROOT / "src").iterdir() if f.name.lower() == name.lower()), None)
+        seen[key] = path
         if path:
-            todo += re.findall(r'^\s*#\s*include\s*"([^"]+)"', path.read_text(errors="replace"), re.M)
+            raw_text = re.sub(r"\\\r?\n", "", path.read_text(errors="replace"))
+            raw_text = re.sub(r"/\*.*?\*/", " ", raw_text, flags=re.S)
+            for inc in re.findall(r'^\s*#\s*include\s*"([^"]+)"', raw_text, re.M):
+                todo.append((inc, path.parent))
     h = hashlib.sha256((CONFIG / "flags.txt").read_bytes() + (CONFIG / "toolchain.sha256").read_bytes())
+    h.update(PCH_SOURCE.read_bytes() if PCH_SOURCE.is_file() else b"")
     h.update(json.dumps(compiler_paths(link=False), sort_keys=True).encode())
-    for name in sorted(seen, key=str.lower):
-        path = next((f for f in (ROOT / "src").iterdir() if f.name.lower() == name.lower()), None)
-        h.update(name.lower().encode() + (path.read_bytes() if path else b""))
+    for key in sorted(seen):
+        path = seen[key]
+        h.update(key.encode() + (path.read_bytes() if path else b""))
     pch = BUILD / "pch" / f"common-{h.hexdigest()[:16]}.pch"
     if not pch.exists():
         obj = pch.with_suffix(".obj")
         p = compile_source(PCH_SOURCE, obj, (CONFIG / "flags.txt").read_text().split() + ["/Yccommon.h", f"/Fp{winpath(pch)}"])
         obj.unlink(missing_ok=True)
-        if not pch.exists():
+        if p.returncode != 0 or not pch.exists():
+            pch.unlink(missing_ok=True)
             raise SystemExit("src/pch.cpp: the precompiled header was not made\n" + p.stdout + p.stderr)
     return pch
 
@@ -409,11 +451,12 @@ def link_game_data() -> None:
         raise SystemExit("BEA_GAME is not set: see the README's 'Reproducing the match'")
     for line in (CONFIG / "game-data.sha256").read_text().splitlines():
         digest, rel = line.split(maxsplit=1)
-        source = GAME / rel
+        # Resolve relative game paths from the caller's directory before linking under src/data/.
+        source = (GAME / rel).resolve()
         if hashlib.sha256(source.read_bytes()).hexdigest() != digest:
             raise SystemExit(f"{source}: differs from the pinned game data")
         link = ROOT / "src" / rel
-        if not (link.is_symlink() and link.resolve() == source.resolve()):
+        if link.resolve() != source:
             link.parent.mkdir(parents=True, exist_ok=True)
             link.unlink(missing_ok=True)
             link.symlink_to(source)
@@ -489,8 +532,21 @@ def apply_object_patches(src: Path, obj: Path, patches: list[ObjectPatch]) -> in
         if len(syms) != 1:
             raise SystemExit(f"{obj.name}: object patch: {p.symbol} defined {len(syms)} times")
         sym = syms[0]
-        rptr = struct.unpack_from("<I", data, 20 + optsize + 40 * (sym.section - 1) + 20)[0]
+        sec = coff.sections[sym.section]
+        if not sec.code:
+            raise SystemExit(f"{obj.name}: object patch {p.symbol}: target section {sec.name!r} is not executable code")
+        rsize, rptr = struct.unpack_from("<II", data, 20 + optsize + 40 * (sym.section - 1) + 16)
+        next_sym_off = min(
+            (s.value for s in coff.defined_in(sym.section)
+             if s.value > sym.value and s.storage in (SYM_EXTERNAL, SYM_STATIC) and s.name != sec.name),
+            default=rsize,
+        )
+        fn_limit = min(rsize, next_sym_off)
+        if rptr == 0 or p.offset < 0 or sym.value + p.offset + len(p.expected) > fn_limit:
+            raise SystemExit(f"{obj.name}: object patch {p.symbol}+{p.offset:#x}: out of section bounds ({fn_limit - sym.value} B)")
         at = rptr + sym.value + p.offset
+        if at + len(p.expected) > len(data):
+            raise SystemExit(f"{obj.name}: object patch {p.symbol}+{p.offset:#x}: out of file bounds")
         if bytes(data[at:at + len(p.expected)]) != p.expected:
             raise SystemExit(f"{obj.name}: object patch {p.symbol}+{p.offset:#x}: expected {p.expected.hex()}, "
                              f"found {bytes(data[at:at + len(p.expected)]).hex()} (the source moved; re-measure the concession)")
@@ -627,11 +683,17 @@ def demangled_params(text: str | None) -> int | None:
 
 
 def undname(names: list[str]) -> str:
-    """llvm-undname's output for the mangled names (it comes with LLVM); a missing program stops the command with its name."""
+    """llvm-undname's output for the mangled names (it comes with LLVM); a missing program stops the command with its name.
+    Note: llvm-undname exits 1 if any individual VC6 symbol (such as a string-literal label) fails to demangle while still
+    printing all valid results on stdout; fail if the process exits abnormally or produces no output."""
     try:
-        return subprocess.run(["llvm-undname"], input="\n".join(names) + "\n", capture_output=True, text=True).stdout
+        proc = subprocess.run(["llvm-undname"], input="\n".join(names) + "\n", capture_output=True, text=True)
     except FileNotFoundError:
         raise SystemExit("llvm-undname not found: install LLVM (the package that provides llvm-undname) and put it on PATH") from None
+    rc = getattr(proc, "returncode", 0)
+    if rc not in (0, 1) or (rc == 1 and names and not proc.stdout.strip()):
+        raise SystemExit(f"llvm-undname failed ({rc}): {getattr(proc, 'stderr', '').strip()}")
+    return proc.stdout
 
 
 def demangle(symbols: list[str]) -> dict[str, str]:
@@ -668,6 +730,7 @@ class FunctionResult:
     size: int                            # section bytes compared
     differing: list[int] = field(default_factory=list)
     notes: list[str] = field(default_factory=list)
+    external: bool = True
 
 
 class Checker:
@@ -679,16 +742,73 @@ class Checker:
         self.discovered: dict[str, set[int]] = {}      # proven library entries plus matched-code implications
         self.witness: dict[tuple[str, int], int] = {}  # (symbol, implied address) -> the first function implying it
         self.implied_by: dict[int, set[str]] = {}      # function address -> the symbols its relocations placed
+        self.literal_targets: dict[tuple[str, str], int] = {}  # (obj stem, literal sym) -> first retail address
+        self.unvisited_vtables: list[tuple[str, int]] = []
+        self.external_defs: dict[str, list[tuple[Path, int, bool]]] = {}
         # Existing scanners consume this map too. Keep independent identities
         # visible even when no reconstructed caller yet matches; their first
         # witness is the identified library entry itself.
         for name, target in PROVEN_LIBRARY_SYMBOLS.items():
             self.record_target(name, target, target)
 
+    def _undo_log(self) -> dict[str, list]:
+        return {"disc": [], "wit": [], "imp": [], "lit": []}
+
+    def _rollback(self, undo: dict[str, list]) -> None:
+        for key, target in reversed(undo["disc"]):
+            s = self.discovered.get(key)
+            if s is not None:
+                s.discard(target)
+                if not s:
+                    del self.discovered[key]
+        for pair in reversed(undo["wit"]):
+            self.witness.pop(pair, None)
+        for wit, key in reversed(undo["imp"]):
+            s = self.implied_by.get(wit)
+            if s is not None:
+                s.discard(key)
+                if not s:
+                    del self.implied_by[wit]
+        lit_map = getattr(self, "literal_targets", None)
+        if lit_map is not None:
+            for lkey in reversed(undo["lit"]):
+                lit_map.pop(lkey, None)
+
+    @contextlib.contextmanager
+    def transaction(self, *, commit: bool = True):
+        undo = self._undo_log()
+        prev = getattr(self, "_active_undo", None)
+        self._active_undo = undo
+        raised = False
+        try:
+            yield undo
+        except BaseException:
+            raised = True
+            raise
+        finally:
+            self._active_undo = prev
+            if raised or not commit:
+                self._rollback(undo)
+            elif prev is not None:
+                for k in prev:
+                    prev[k].extend(undo[k])
+
     def record_target(self, key: str, target: int, witness: int) -> None:
-        self.discovered.setdefault(key, set()).add(target)
-        self.witness.setdefault((key, target), witness)
-        self.implied_by.setdefault(witness, set()).add(key)
+        undo = getattr(self, "_active_undo", None)
+        dset = self.discovered.setdefault(key, set())
+        if target not in dset:
+            dset.add(target)
+            if undo is not None:
+                undo["disc"].append((key, target))
+        if (key, target) not in self.witness:
+            self.witness[(key, target)] = witness
+            if undo is not None:
+                undo["wit"].append((key, target))
+        iset = self.implied_by.setdefault(witness, set())
+        if key not in iset:
+            iset.add(key)
+            if undo is not None:
+                undo["imp"].append((witness, key))
 
     def implied(self, typ: int, site: int, addend: int) -> int | None:
         value = self.image.u32(site)
@@ -710,8 +830,22 @@ class Checker:
         if retail is None:
             return list(range(len(sec.data))), ["outside the image"], False
         masked = set()
+        reloc_errors = []
         for off, _s, typ in sec.relocs:
-            masked.update(range(off, off + REL_WIDTH.get(typ, 4)))
+            if typ not in REL_WIDTH:
+                reloc_errors.append(f"+0x{off:x}: unsupported relocation type {typ:#x}")
+                continue
+            width = REL_WIDTH[typ]
+            if off < 0 or off + width > len(sec.data):
+                reloc_errors.append(f"+0x{off:x}: relocation out of section bounds ({len(sec.data)} B)")
+                continue
+            span = range(off, off + width)
+            if any(b in masked for b in span):
+                reloc_errors.append(f"+0x{off:x}: overlapping relocation")
+                continue
+            masked.update(span)
+        if reloc_errors:
+            return [], reloc_errors, False
         differing = [i for i, (a, b) in enumerate(zip(sec.data, retail)) if a != b and i not in masked]
         if extent is not None and len(sec.data) < extent.size:
             # Preserve useful prefix differences, but never infer relocation targets or award a whole
@@ -720,14 +854,29 @@ class Checker:
         if differing:
             return differing, [], False         # relocations of different code imply nothing
         notes, ok = [], True
-        for off, symidx, typ in sec.relocs:
-            sym = coff.symbols[symidx]
-            addend = int.from_bytes(sec.data[off:off + 4], "little") if REL_WIDTH.get(typ) == 4 else 0
-            target = self.implied(typ, va + off, addend)
-            verdict = self.check_target(coff, sym, target, va, secnum, placed)
-            if verdict is not True:
-                ok = False
-                notes.append(f"+0x{off:x} {sym.name}: {verdict}")
+        undo = self._undo_log()
+        prev_undo = getattr(self, "_active_undo", None)
+        self._active_undo = undo
+        try:
+            for off, symidx, typ in sec.relocs:
+                if symidx not in coff.symbols:
+                    ok = False
+                    notes.append(f"+0x{off:x}: invalid symbol index {symidx}")
+                    continue
+                sym = coff.symbols[symidx]
+                addend = int.from_bytes(sec.data[off:off + 4], "little") if REL_WIDTH.get(typ) == 4 else 0
+                target = self.implied(typ, va + off, addend)
+                verdict = self.check_target(coff, sym, target, va, secnum, placed)
+                if verdict is not True:
+                    ok = False
+                    notes.append(f"+0x{off:x} {sym.name}: {verdict}")
+        finally:
+            self._active_undo = prev_undo
+            if not ok:
+                self._rollback(undo)
+            elif prev_undo is not None:
+                for k in prev_undo:
+                    prev_undo[k].extend(undo[k])
         return differing, notes, ok
 
     def check_target(self, coff: Coff, sym, target: int | None, va: int, secnum: int, placed: dict[str, int]):
@@ -735,25 +884,64 @@ class Checker:
             return "unreadable"
         if sym.storage == SYM_EXTERNAL and sym.name in PROVEN_LIBRARY_SYMBOLS:
             expected = PROVEN_LIBRARY_SYMBOLS[sym.name]
+            if sym.section != 0 or sym.name in getattr(self, "external_defs", {}):
+                return f"locally defined symbol {sym.name} conflicts with proven library entry {expected:08x}"
+            key_lib = symbol_key(coff.path.stem, sym.name, sym.storage)
+            if key_lib in placed and placed[key_lib] != expected:
+                return f"annotated at {placed[key_lib]:08x}, independently identified library entry is {expected:08x}"
             if target != expected:
                 return f"lands at {target:08x}, independently identified library entry is {expected:08x}"
             self.record_target(sym.name, expected, va)
             return True
+        if target in PROVEN_LIBRARY_ADDRS:
+            owners = PROVEN_LIBRARY_ADDRS[target]
+            if not (sym.storage == SYM_EXTERNAL and sym.name in owners):
+                return (f"lands at {target:08x}, which is independently identified as "
+                        f"{'/'.join(sorted(owners))}")
         if sym.section == secnum:
             return True if target == va + sym.value else f"lands at {target:08x}, not inside its own section"
         if sym.section == -1:                   # an absolute symbol, such as __except_list (fs:0)
             return True if target == sym.value else f"lands at {target:08x}, not at absolute {sym.value:08x}"
         name = sym.name
         if sym.section > 0 and name.startswith(("??_C@", "__real@")):
-            # a pooled string literal or floating-point constant: the retail bytes there must be the same
-            want = coff.sections[sym.section].data
+            # a pooled string literal or floating-point constant: the retail bytes there must be the same,
+            # floating-point constants must not land in writable .data/.bss, and one COFF literal symbol
+            # must resolve to a single retail address within its object.
+            if name.startswith("__real@") and getattr(self.image, "is_writable", lambda _va: False)(target):
+                return f"constant at {target:08x} lands in writable section"
+            sec_data = coff.sections[sym.section].data
+            if sym.value < 0 or sym.value >= len(sec_data):
+                return f"literal symbol offset {sym.value:#x} out of section bounds ({len(sec_data)} B)"
+            want = sec_data[sym.value:]
             if self.image.read(target, len(want)) != want:
                 return f"{'string' if name.startswith('??_C@') else 'constant'} at {target:08x} differs"
+            if not hasattr(self, "literal_targets"):
+                self.literal_targets = {}
+            lkey = (coff.path.stem, name)
+            prev_target = self.literal_targets.get(lkey)
+            if prev_target is not None and prev_target != target:
+                return f"literal {name} lands at {target:08x}, previously matched at {prev_target:08x}"
+            if prev_target is None:
+                self.literal_targets[lkey] = target
+                undo = getattr(self, "_active_undo", None)
+                if undo is not None:
+                    undo["lit"].append(lkey)
             return True
         if name.startswith("__imp_"):
             slot = self.image.imports.get(target)
             want = re.sub(r"@\d+$", "", name[len("__imp_"):]).lstrip("_")
-            got = None if slot is None else re.sub(r"@\d+$", "", slot.split("!")[-1]).lstrip("_")
+            if slot is None or "!" not in slot:
+                return f"import slot {target:08x} is {slot}, not {name}"
+            got_dll, raw_imp = slot.split("!", 1)
+            got_dll = got_dll.lower()
+            got = re.sub(r"@\d+$", "", raw_imp).lstrip("_")
+            pinned_imp = _pinned_thunks().get(want)
+            if pinned_imp is not None:
+                if got_dll != pinned_imp[0]:
+                    return f"import slot {target:08x} is {slot}, expected DLL {pinned_imp[0]}"
+                if pinned_imp[1].startswith("#"):
+                    return True if raw_imp == pinned_imp[1] else f"import slot {target:08x} is {slot}, expected {pinned_imp[0]}!{pinned_imp[1]}"
+                return True if (raw_imp == pinned_imp[1] and got == want) else f"import slot {target:08x} is {slot}, not {name}"
             return True if got == want else f"import slot {target:08x} is {slot}, not {name}"
         key = symbol_key(coff.path.stem, name, sym.storage)
         if key in placed:
@@ -853,11 +1041,24 @@ def check(objects: dict[Path, Path]) -> tuple[list[FunctionResult], Checker]:
     marks = [Annotation(a.address, a.file, a.line, a.qualified,
                         initializers.get(a.file, {}).get(a.symbol, a.symbol) if a.symbol else a.symbol, a.params)
              for a in marks]
+    # Index every defined external symbol across all COFFs upfront (including nonzero offsets and unannotated
+    # definitions) so non-COMDAT duplicate definitions and local definitions of PROVEN_LIBRARY_SYMBOLS cannot hide.
+    external_defs: dict[str, list[tuple[Path, int, bool]]] = {}
+    for src, coff in coffs.items():
+        for s in coff.symbols.values():
+            if s.section > 0 and s.storage == SYM_EXTERNAL:
+                sec = coff.sections.get(s.section)
+                if sec is not None and s.name != sec.name:
+                    external_defs.setdefault(s.name, []).append((src, s.section, sec.comdat))
+    checker.external_defs = external_defs
     # Place each annotated function: an explicit symbol wins; otherwise the qualified name must be unique
     placed: dict[str, int] = {}
     candidates: dict[str, list[tuple[Path, int]]] = {}
     homes: dict[str, tuple[Path, int]] = {}
     annotated_in: dict[str, Path] = {}      # the file whose annotation placed the key
+    placed_marks: set[tuple[Path, int, int]] = set()
+    key_storage: dict[str, int] = {}
+    key_symbol: dict[str, str] = {}
     for src, coff in coffs.items():
         for secnum, symbol in function_sections(coff):
             storage = next(x.storage for x in coff.defined_in(secnum) if x.name == symbol)
@@ -872,33 +1073,73 @@ def check(objects: dict[Path, Path]) -> tuple[list[FunctionResult], Checker]:
             # its sibling's annotation)
             count = demangled_params(names.get(symbol))
             by_name = [a for a in by_name if a.params is None or count is None or a.params == count]
-            chosen = explicit or by_name
+            raw_chosen = explicit or by_name
             # the same COMDAT annotated identically in two objects' files is one claim, not a conflict
-            chosen = list({(a.address, a.symbol, a.qualified): a for a in chosen}.values())
+            chosen = list({(a.address, a.symbol, a.qualified): a for a in raw_chosen}.values())
             if len(chosen) == 1 and key not in placed:
                 placed[key] = chosen[0].address
                 annotated_in[key] = chosen[0].file
                 candidates[key] = [(src, secnum)]
+                key_storage[key] = storage
+                key_symbol[key] = symbol
+                for a in raw_chosen:
+                    placed_marks.add((a.file, a.line, a.address))
             elif len(chosen) == 1 and placed.get(key) == chosen[0].address:
                 candidates[key].append((src, secnum))   # the same COMDAT emitted by another object
+                for a in raw_chosen:
+                    placed_marks.add((a.file, a.line, a.address))
     # The linker keeps one copy of a COMDAT that several objects emit; the retail bytes are whichever copy it kept, so
     # the copy that compares best is the one checked (a match, then clean relocations, then the fewest differing bytes);
     # among equally good copies, the one in the file that carries the annotation (it names where retail's copy came from).
+    # Non-COMDAT ordinary external definitions cannot be deduplicated by the linker: reject duplicate non-COMDAT copies
+    # across the full COFF external index (including nonzero offsets and unannotated definitions).
+    duplicate_non_comdat: dict[str, list[tuple[Path, int]]] = {}
     for key, cands in candidates.items():
+        if key_storage.get(key) == SYM_EXTERNAL:
+            ext_list = external_defs.get(key_symbol[key], [])
+            if len(ext_list) > 1 and not all(is_comdat for _s, _sn, is_comdat in ext_list):
+                duplicate_non_comdat[key] = [(s, sn) for s, sn, _ in ext_list]
+                homes[key] = cands[0]
+                continue
         if len(cands) == 1:
+            homes[key] = cands[0]
+            continue
+        if not all(coffs[s].sections[sn].comdat for s, sn in cands):
+            duplicate_non_comdat[key] = cands
             homes[key] = cands[0]
             continue
         scored = []
         for src, secnum in cands:
-            state = ({k: set(v) for k, v in checker.discovered.items()}, dict(checker.witness),
-                     {k: set(v) for k, v in checker.implied_by.items()})
-            differing, _notes, ok = checker.compare(coffs[src], secnum, placed[key], placed)
-            checker.discovered, checker.witness, checker.implied_by = state
+            with checker.transaction(commit=False):
+                differing, _notes, ok = checker.compare(coffs[src], secnum, placed[key], placed)
             scored.append(((0 if not differing and ok else 1 if not differing else 2, len(differing),
                             0 if src == annotated_in.get(key) else 1), src, secnum))
         best = min(scored, key=lambda t: t[0])
         homes[key] = (best[1], best[2])
     results = []
+    for lib_sym, lib_va in sorted(PROVEN_LIBRARY_SYMBOLS.items()):
+        if lib_sym in external_defs:
+            src0, sec0, _ = external_defs[lib_sym][0]
+            results.append(FunctionResult(
+                lib_va, lib_sym, str(src0.relative_to(ROOT)), "relocations",
+                len(coffs[src0].sections[sec0].data), [],
+                [f"locally defined symbol {lib_sym} conflicts with proven library entry {lib_va:08x}"],
+                external=True,
+            ))
+    # Also catch conflicting non-COMDAT external definitions across objects even when the symbol is unannotated.
+    annotated_dup_syms = {key_symbol[k] for k in duplicate_non_comdat if k in key_symbol}
+    for ext_sym, ext_list in sorted(external_defs.items()):
+        if ext_sym in annotated_dup_syms:
+            continue
+        if len(ext_list) > 1 and not all(is_comdat for _s, _sn, is_comdat in ext_list):
+            src0, sec0, _ = ext_list[0]
+            others = ", ".join(str(s.relative_to(ROOT)) for s, _sn, _ in ext_list)
+            results.append(FunctionResult(
+                0, ext_sym, str(src0.relative_to(ROOT)), "relocations",
+                len(coffs[src0].sections[sec0].data), [],
+                [f"duplicate non-COMDAT external definition across objects: {others}"],
+                external=True,
+            ))
     for src, coff in coffs.items():
         for secnum, symbol in function_sections(coff):
             storage = next(x.storage for x in coff.defined_in(secnum) if x.name == symbol)
@@ -906,21 +1147,30 @@ def check(objects: dict[Path, Path]) -> tuple[list[FunctionResult], Checker]:
             if key not in placed or homes[key] != (src, secnum):
                 continue
             va = placed[key]
+            if key in duplicate_non_comdat:
+                others = ", ".join(str(s.relative_to(ROOT)) for s, _ in duplicate_non_comdat[key])
+                results.append(FunctionResult(va, symbol, str(src.relative_to(ROOT)), "relocations",
+                                              len(coff.sections[secnum].data), [],
+                                              [f"duplicate non-COMDAT definition across objects: {others}"],
+                                              external=(storage == SYM_EXTERNAL)))
+                continue
             differing, notes, ok = checker.compare(coff, secnum, va, placed)
             sec = coff.sections[secnum]
             extent = checker.retail.get(va)
             status = ("size" if extent is not None and len(sec.data) < extent.size else
                       "match" if not differing and ok else "bytes" if differing else "relocations")
-            results.append(FunctionResult(va, symbol, str(src.relative_to(ROOT)), status, len(sec.data), differing, notes))
-    # an annotation is unplaced when its own file was compiled (or, for a header, when everything was)
+            results.append(FunctionResult(va, symbol, str(src.relative_to(ROOT)), status, len(sec.data), differing, notes,
+                                          external=(storage == SYM_EXTERNAL)))
+    # an annotation is unplaced when its own file was compiled (or, for a header, when everything was) and that
+    # specific annotation did not place any compiled symbol (even if another folded alias matched at the same address)
     compiled = set(objects)
     everything = compiled == set(sources())
-    unplaced = [a for a in marks if a.address not in {r.address for r in results}
+    unplaced = [a for a in marks if (a.file, a.line, a.address) not in placed_marks
                 and (a.file in compiled or (a.file.suffix.lower() == ".h" and everything))]
     for a in unplaced:
         results.append(FunctionResult(a.address, a.symbol or a.qualified, f"{a.file.relative_to(ROOT)}:{a.line}", "unplaced", 0,
                                       notes=["no compiled function matched this annotation"]))
-    checker.vtables = check_vtables(coffs, names, placed, checker)
+    checker.vtables = check_vtables(coffs, names, placed, checker, check_unvisited=everything and bool(coffs))
     # Tables also constrain external method identities. Finalize only after their discovery, so a later
     # table cannot contradict a function's target while leaving the earlier function marked as a match.
     # A constructor's exact reference to a table address does not prove that table's contents; the two
@@ -934,12 +1184,38 @@ def check(objects: dict[Path, Path]) -> tuple[list[FunctionResult], Checker]:
     return sorted(results, key=lambda r: r.address), checker
 
 
-def retail_vtables() -> dict[tuple[str, int], tuple[int, int]]:
-    """Unique nonempty (class, subobject offset) tables from the RTTI scan.
+def active_public_exclusions(root: Path | None = None) -> tuple[set[int], set[tuple[str, int]]]:
+    """Return (excluded_function_addrs, excluded_vtable_keys) ONLY when ALL sources in config/public-exclusions.json
+    are absent (an exported public onslaught-decomp tree). In a complete working checkout where all sources are present,
+    both sets are empty. A partial subset of missing excluded sources fails loudly instead of silently waiving functions."""
+    base = ROOT if root is None else root
+    manifest = (CONFIG if root is None else base / "config") / "public-exclusions.json"
+    if not manifest.exists():
+        return set(), set()
+    data = json.loads(manifest.read_text())
+    sources_list = data.get("sources", [])
+    missing_sources = {s for s in sources_list if not (base / s).exists()}
+    if not missing_sources:
+        return set(), set()
+    if len(missing_sources) != len(sources_list):
+        raise SystemExit(
+            f"incomplete public-exclusion source set ({len(missing_sources)}/{len(sources_list)} missing: "
+            f"{sorted(missing_sources)}); expected all present (full tree) or all absent (public export)"
+        )
+    excl_funcs = {
+        int(item["address"], 16)
+        for item in data.get("functions", [])
+        if item.get("source") in missing_sources
+    }
+    excl_vtables = {
+        (item["class"], int(item["offset"], 16))
+        for item in data.get("vtables", [])
+        if item.get("source") in missing_sources
+    }
+    return excl_funcs, excl_vtables
 
-    A reference to a complete-object locator with no following code pointers is not a virtual table. Keep
-    ambiguous positive-slot candidates unresolved rather than letting file order choose an identity.
-    """
+
+def _read_classes_candidates() -> dict[tuple[str, int], set[tuple[int, int]]]:
     path = CONFIG / "classes.tsv"
     if not path.exists():
         return {}
@@ -949,10 +1225,25 @@ def retail_vtables() -> dict[tuple[str, int], tuple[int, int]]:
             if int(r["slots"]) > 0:
                 key = (r["class"], int(r["subobjectOffset"], 16))
                 candidates.setdefault(key, set()).add((int(r["vftable"], 16), int(r["slots"])))
+    return candidates
+
+
+def retail_vtables() -> dict[tuple[str, int], tuple[int, int]]:
+    """Unique nonempty (class, subobject offset) tables from the RTTI scan.
+
+    A reference to a complete-object locator with no following code pointers is not a virtual table. Keep
+    ambiguous positive-slot candidates unresolved rather than letting file order choose an identity.
+    """
+    candidates = _read_classes_candidates()
     return {key: next(iter(values)) for key, values in candidates.items() if len(values) == 1}
 
 
-def check_vtables(coffs: dict, names: dict[str, str], placed: dict[str, int], checker) -> list[tuple[str, str]]:
+class _VtableRollback(Exception):
+    pass
+
+
+def check_vtables(coffs: dict, names: dict[str, str], placed: dict[str, int], checker,
+                  *, check_unvisited: bool = False) -> list[tuple[str, str]]:
     """Compare every compiled virtual table (??_7Class@@6B@...) with the retail table of the same class and
     subobject: each slot needs one DIR32 relocation, and its target must agree with every other use.
     Under /GR the section opens with a pointer to the table's complete object locator; that pointer is checked
@@ -961,10 +1252,19 @@ def check_vtables(coffs: dict, names: dict[str, str], placed: dict[str, int], ch
     VC6 emits relocation-bearing pointer words, including pure virtual slots. An unexplained raw word
     (even zero) is not a verified slot. Defer verdicts until all tables have contributed their identities.
     """
+    all_cands = _read_classes_candidates()
+    ambiguous = {k: sorted(v) for k, v in all_cands.items() if len(v) > 1}
     retail = retail_vtables()
     tables = sorted(retail.items())
     classes_path = CONFIG / "classes.tsv"
+    has_compiled_vtables = any(
+        sym.name.startswith("??_7") and sym.section > 0
+        for coff in coffs.values()
+        for sym in coff.symbols.values()
+    )
     if not classes_path.exists() and not retail:
+        if has_compiled_vtables:
+            raise SystemExit(f"{classes_path}: missing while compiled objects define virtual tables")
         return []
     bases_of: dict[str, dict[str, int]] = {}
     if classes_path.exists():
@@ -974,6 +1274,10 @@ def check_vtables(coffs: dict, names: dict[str, str], placed: dict[str, int], ch
                     name, _, off = b.rpartition("@")
                     bases_of.setdefault(r["class"], {})[name] = int(off, 16)
     pending = []
+    for (acls, aoff), avals in sorted(ambiguous.items()):
+        addrs = ", ".join(f"{vt:08x}({sl})" for vt, sl in avals)
+        pending.append((f"{acls}" + (f"+0x{aoff:x}" if aoff else ""), [f"ambiguous classes.tsv rows: {addrs}"], None))
+    visited_keys: set[tuple[str, int]] = set()
     for src, coff in coffs.items():
         for sym in coff.symbols.values():
             if not sym.name.startswith("??_7") or sym.section <= 0:
@@ -1000,7 +1304,8 @@ def check_vtables(coffs: dict, names: dict[str, str], placed: dict[str, int], ch
             if len(cands) != 1:
                 pending.append((f"{cls}{' for ' + base if base else ''}", ["no unique retail table"], None))
                 continue
-            (_k, (vt, count)) = cands[0]
+            (rk, (vt, count)) = cands[0]
+            visited_keys.add(rk)
             problems = []
             if count != slots:
                 problems.append(f"{slots} slots, retail {count}")
@@ -1016,24 +1321,50 @@ def check_vtables(coffs: dict, names: dict[str, str], placed: dict[str, int], ch
                 # A malformed or differently sized layout cannot establish external identities.
                 pending.append((label, problems, None))
                 continue
-            # The RTTI selection also witnesses the table's own address. Otherwise an exact constructor
-            # could place this named table elsewhere without ever meeting the class-table evidence.
-            key = symbol_key(coff.path.stem, sym.name, sym.storage)
-            if key in placed and placed[key] != vt:
-                problems.append(f"table annotated at {placed[key]:08x}, RTTI selects {vt:08x}")
-            elif key not in placed:
-                checker.record_target(key, vt, vt)
-            for off, symidx, typ in sec.relocs:
-                value = checker.image.u32(vt - start + off)
-                addend = int.from_bytes(sec.data[off:off + 4], "little")
-                target = None if value is None else (value - addend) & 0xFFFFFFFF
-                rs = coff.symbols[symidx]
-                verdict = checker.check_target(coff, rs, target, vt, sym.section, placed) \
-                    if not rs.name.startswith("__purecall") else (True if target == 0x0055df1f else "not _purecall")
-                if verdict is not True:
-                    where = "COL" if off < start else f"slot {(off - start) // 4}"
-                    problems.append(f"{where} {names.get(rs.name, rs.name)}: {verdict}")
-            pending.append((label, problems, vt))
+            # Wrap per-vtable target discovery in a transaction so a failing vtable rolls back cleanly
+            # and never pollutes later function or vtable checks.
+            try:
+                with checker.transaction(commit=True):
+                    key = symbol_key(coff.path.stem, sym.name, sym.storage)
+                    if key in placed and placed[key] != vt:
+                        problems.append(f"table annotated at {placed[key]:08x}, RTTI selects {vt:08x}")
+                    elif key not in placed:
+                        checker.record_target(key, vt, vt)
+                    for off, symidx, typ in sec.relocs:
+                        value = checker.image.u32(vt - start + off)
+                        addend = int.from_bytes(sec.data[off:off + 4], "little")
+                        target = None if value is None else (value - addend) & 0xFFFFFFFF
+                        rs = coff.symbols[symidx]
+                        if rs.name == "__purecall":
+                            key_pc = symbol_key(coff.path.stem, rs.name, rs.storage)
+                            if rs.section != 0 or rs.name in getattr(checker, "external_defs", {}):
+                                verdict = "locally defined __purecall"
+                            elif key_pc in placed and placed[key_pc] != 0x0055df1f:
+                                verdict = f"annotated at {placed[key_pc]:08x}, expected 0055df1f"
+                            elif target == 0x0055df1f:
+                                checker.record_target("__purecall", 0x0055df1f, vt)
+                                verdict = True
+                            else:
+                                verdict = "not _purecall"
+                        else:
+                            verdict = checker.check_target(coff, rs, target, vt, sym.section, placed)
+                        if verdict is not True:
+                            where = "COL" if off < start else f"slot {(off - start) // 4}"
+                            problems.append(f"{where} {names.get(rs.name, rs.name)}: {verdict}")
+                    if problems:
+                        raise _VtableRollback()
+            except _VtableRollback:
+                pass
+            pending.append((label, problems, vt if not problems else None))
+    if check_unvisited:
+        _excl_funcs, excl_vtables = active_public_exclusions()
+        checker.unvisited_vtables = [
+            (f"{cls}" + (f"+0x{off:x}" if off else ""), vt)
+            for (cls, off), (vt, _cnt) in tables
+            if (cls, off) not in visited_keys and cls not in CRT_VTABLES and (cls, off) not in excl_vtables
+        ]
+    else:
+        checker.unvisited_vtables = []
     conflicted = {key for key, values in checker.discovered.items() if len(values) > 1}
     out = []
     for label, problems, vt in pending:
@@ -1061,20 +1392,61 @@ def unique_matches(results: list[FunctionResult]) -> list[FunctionResult]:
     return list(matches.values())
 
 
+def _pinned_thunks() -> dict[str, tuple[str, str]]:
+    """Map bare thunk name -> (dll_lower, import_target) from config/link-thunks.txt when present.
+    import_target is '#ordinal' for ordinal imports or the bare export name for named imports."""
+    path = CONFIG / "link-thunks.txt"
+    if not path.exists():
+        return {}
+    out: dict[str, tuple[str, str]] = {}
+    for line in path.read_text().splitlines():
+        if not line.strip() or line.startswith("#"):
+            continue
+        parts = line.split("\t")
+        if len(parts) >= 3:
+            bare = re.sub(r"@\d+$", "", parts[0].strip()).lstrip("_")
+            out[bare] = (parts[1].strip().lower(), parts[2].strip())
+    return out
+
+
 def import_thunks(image, retail: dict[int, RetailFunction]) -> list[tuple[int, str, bool]]:
     """(address, table name, verified) for each function in the import-thunk block. A thunk is verified when it is
-    exactly `FF 25` and the address of an IAT slot, and, when that slot imports by name, the name is the function's
-    table name. An import by ordinal (DSOUND.dll!#11, zlib.dll!#9) names nothing to compare; the stub is still the
-    linker's."""
+    exactly `FF 25` and the address of an IAT slot, and agrees with config/link-thunks.txt (DLL + import kind/name
+    or ordinal). Reconciles retail thunks against ALL entries in config/link-thunks.txt (both directions) and flags
+    any unlisted FF 25 IAT thunk inside IMPORT_THUNKS."""
+    pinned = _pinned_thunks()
     out = []
+    seen_retail: set[str] = set()
+    retail_addrs = set(retail)
     for a in sorted(x for x in retail if IMPORT_THUNKS[0] <= x < IMPORT_THUNKS[1]):
         f = retail[a]
+        seen_retail.add(f.name)
         code = image.read(a, 6)
         ok = f.size == 6 and code is not None and code[:2] == b"\xff\x25"
         if ok:
             slot = image.imports.get(int.from_bytes(code[2:6], "little"))
-            ok = slot is not None and (slot.split("!")[-1].startswith("#") or slot.split("!")[-1] == f.name)
+            if slot is None or "!" not in slot:
+                ok = False
+            else:
+                dll, imp = slot.split("!", 1)
+                pin = pinned.get(f.name)
+                if pin is None:
+                    ok = False
+                elif imp.startswith("#"):
+                    ok = pin[1].startswith("#") and pin == (dll.lower(), imp)
+                else:
+                    ok = (not pin[1].startswith("#")) and pin == (dll.lower(), imp) and imp == f.name
         out.append((a, f.name, ok))
+    for bare in sorted(set(pinned) - seen_retail):
+        out.append((0, f"missing_thunk:{bare}", False))
+    for a in range(IMPORT_THUNKS[0], IMPORT_THUNKS[1], 6):
+        if a in retail_addrs:
+            continue
+        code = image.read(a, 6)
+        if code is not None and len(code) == 6 and code[:2] == b"\xff\x25":
+            slot = image.imports.get(int.from_bytes(code[2:6], "little"))
+            if slot and "!" in slot:
+                out.append((a, f"unlisted_thunk@0x{a:08x}", False))
     return out
 
 
@@ -1084,12 +1456,12 @@ def score(results: list[FunctionResult], retail: dict[int, RetailFunction],
     game = [f for f in retail.values() if f.address < GAME_END and f.address not in verified]
     funclets = [f for f in retail.values() if f.address >= FUNCLETS]
     matched = [r for r in unique_matches(results) if r.address in retail]
-    matched_game = [r for r in matched if r.address < GAME_END]
+    matched_game = [r for r in matched if r.address < GAME_END and r.address not in verified]
     return {
         "gameFunctions": len(game), "gameBytes": sum(f.size for f in game),
         "funclets": len(funclets), "funcletBytes": sum(f.size for f in funclets),
         "matchedFunctions": len(matched_game), "matchedBytes": sum(retail[r.address].size for r in matched_game),
-        "attempted": len({r.address for r in results if r.address < GAME_END}),
+        "attempted": len({r.address for r in results if r.address < GAME_END and r.address not in verified}),
         "importThunks": len(verified),
         "buildConcessions": len({p.symbol for p in object_patches()}),
     }
@@ -1111,8 +1483,8 @@ def write_readme(s: dict, results: list[FunctionResult], retail: dict[int, Retai
              f"byte.** " + (f"{s['buildConcessions']:,} matched through a build concession, bytes written into the "
              f"compiled object after compiling (`config/object-patches.tsv`; the source alone leaves "
              f"{s['matchedFunctions'] - s['buildConcessions']:,} matching). " if s.get("buildConcessions") else "") +
-             f"{s['attempted']:,} functions are annotated. The {s['funclets']:,} compiler-generated unwind "
-             f"funclets ({s['funcletBytes']:,} bytes) are counted with their parent objects once those match. "
+             f"{s['attempted']:,} functions are annotated. The retail table lists {s['funclets']:,} compiler-generated "
+             f"unwind funclets ({s['funcletBytes']:,} bytes). The score excludes them and does not verify their bytes. "
              f"{s.get('importThunks', 0):,} import thunks (the linker's `jmp [IAT]` stubs for DLL calls, each verified "
              f"against the import table) are library code and not counted.\n\n"
              "### Matched functions\n\n" + "\n".join(rows) + "\n")
@@ -1131,10 +1503,13 @@ def disassemble(data: bytes, va: int) -> list[str]:
         tmp.write(data)
         tmp.flush()
         try:
-            text = subprocess.run(["objdump", "-D", "-b", "binary", "-m", "i386", "-M", "intel", "--no-show-raw-insn",
-                                   f"--adjust-vma=0x{va:x}", tmp.name], capture_output=True, text=True).stdout
+            proc = subprocess.run(["objdump", "-D", "-b", "binary", "-m", "i386", "-M", "intel", "--no-show-raw-insn",
+                                   f"--adjust-vma=0x{va:x}", tmp.name], capture_output=True, text=True)
         except FileNotFoundError:
             raise SystemExit("objdump not found: install GNU binutils (objdump) and put it on PATH") from None
+        if getattr(proc, "returncode", 0) != 0:
+            raise SystemExit(f"objdump failed ({proc.returncode}): {getattr(proc, 'stderr', '').strip()}")
+        text = proc.stdout
     return [l.strip() for l in text.splitlines() if re.match(r"^\s*[0-9a-f]+:", l)]
 
 
@@ -1152,7 +1527,9 @@ def main(argv=None) -> None:
     c = sub.add_parser("check")
     c.add_argument("files", nargs="*", type=Path)
     c.add_argument("-v", "--verbose", action="store_true")
-    sub.add_parser("score")
+    c.add_argument("--allow-mismatch", action="store_true", help="exit 0 even when functions, vtables, or symbols fail")
+    sc = sub.add_parser("score")
+    sc.add_argument("--allow-mismatch", action="store_true", help="exit 0 even when functions, vtables, or symbols fail")
     d = sub.add_parser("diff")
     d.add_argument("address")
     d.add_argument("files", nargs="*", type=Path, help="sources to build (default: the one annotating ADDRESS)")
@@ -1225,10 +1602,17 @@ def main(argv=None) -> None:
         if args.cmd == "check" and args.verbose:
             for n in r.notes:
                 print("      ", n)
-    s = score(results, retail, import_thunks(checker.image, retail))
+    thunks = import_thunks(checker.image, retail)
+    s = score(results, retail, thunks)
     print(json.dumps(s))
     for name, verdict in getattr(checker, "vtables", []):
         print(f"vtable       {name}: {verdict}")
+    unvisited = getattr(checker, "unvisited_vtables", [])
+    for name, vt in unvisited:
+        print(f"vtable       {name} @ {vt:08x}: missing from compiled sources")
+    failed_thunks = [(a, nm) for a, nm, ok in thunks if not ok]
+    for a, nm in failed_thunks:
+        print(f"thunk        {a:08x} {nm}: failed import thunk verification")
     conflicts = {k: v for k, v in checker.discovered.items() if len(v) > 1}
     for k, v in conflicts.items():
         print(f"conflict: {k} implied at {', '.join(f'{x:08x} (by {checker.witness[(k, x)]:08x})' for x in sorted(v))}")
@@ -1248,6 +1632,36 @@ def main(argv=None) -> None:
                     continue
                 out.write(f"0x{r.address:08x}\t{retail[r.address].size}\t{retail[r.address].name}\t{r.symbol}\t"
                           f"{demangled.get(r.symbol, r.symbol)}\t{r.source}\n")
+    non_matches = [r for r in results if r.status != "match"]
+    bad_vtables = [(n, v) for n, v in getattr(checker, "vtables", []) if v != "match"]
+    full_run = (args.cmd == "score") or (args.cmd == "check" and not args.files)
+    missing_game = 0
+    if full_run:
+        excl_funcs, _excl_vtables = active_public_exclusions()
+        verified_thunks = {a for a, _n, ok in thunks if ok}
+        required_game = {
+            a for a in retail
+            if a < GAME_END and a not in verified_thunks and a not in excl_funcs
+        }
+        matched_game_addrs = {r.address for r in unique_matches(results)}
+        missing_game = len(required_game - matched_game_addrs)
+    if not getattr(args, "allow_mismatch", False) and (
+        non_matches or bad_vtables or unvisited or conflicts or failed_thunks or missing_game
+    ):
+        parts = []
+        if non_matches:
+            parts.append(f"{len(non_matches)} non-matching function(s)")
+        if missing_game:
+            parts.append(f"{missing_game} missing/unannotated retail game function(s)")
+        if bad_vtables:
+            parts.append(f"{len(bad_vtables)} failed vtable(s)")
+        if unvisited:
+            parts.append(f"{len(unvisited)} unvisited retail vtable(s)")
+        if failed_thunks:
+            parts.append(f"{len(failed_thunks)} failed import thunk(s)")
+        if conflicts:
+            parts.append(f"{len(conflicts)} symbol conflict(s)")
+        raise SystemExit(f"decomp {args.cmd} failed: " + ", ".join(parts))
 
 
 if __name__ == "__main__":

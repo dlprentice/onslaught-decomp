@@ -46,46 +46,91 @@ def code_symbols(map_path: Path) -> list[tuple[int, str, str, bool]]:
     return sorted(out)
 
 
-def expected_by_object() -> dict[tuple[str, str | None], int]:
-    """(symbol, object file name, lower case) -> retail address, from the source annotations and the built objects."""
+class ExpectedMap(dict):
+    """(symbol, obj_lower | None) -> retail address, tracking static (file-local) keys so they never
+    participate in cross-object name-only fallback."""
+
+    def __init__(self, *args, static_keys: set[tuple[str, str | None]] | None = None, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.static_keys: set[tuple[str, str | None]] = set(static_keys or ())
+
+
+def expected_and_implied() -> tuple[dict[tuple[str, str | None], int], dict[str, int]]:
+    """Return ((symbol, obj_lower) -> retail address, implied_symbol -> retail address) from one decomp.check() pass."""
     objects = {}
     for src in sorted(list((decomp.ROOT / "src").rglob("*.cpp")) + list((decomp.ROOT / "src").rglob("*.c"))):
         obj = decomp.BUILD / src.relative_to(decomp.ROOT / "src").with_suffix(".obj")
         if obj.exists():
             objects[src] = obj
-    results, _checker = decomp.check(objects)
+    results, checker = decomp.check(objects)
     object_of = {str(src.relative_to(decomp.ROOT)): obj.name.lower() for src, obj in objects.items()}
-    return {(r.symbol, object_of.get(r.source.split(":")[0])): r.address
-            for r in results if r.symbol and r.status != "unplaced"}
+    expected = ExpectedMap()
+    for r in results:
+        if r.symbol and r.status == "match":
+            key = (r.symbol, object_of.get(r.source.split(":")[0]))
+            expected[key] = r.address
+            if not getattr(r, "external", True):
+                expected.static_keys.add(key)
+    discovered = getattr(checker, "discovered", None) or {}
+    implied = {k: next(iter(v)) for k, v in discovered.items() if len(v) == 1}
+    return expected, implied
+
+
+def expected_by_object() -> dict[tuple[str, str | None], int]:
+    """(symbol, object file name, lower case) -> retail address, from the source annotations and the built objects."""
+    return expected_and_implied()[0]
+
+
+def frozen_implied(path: Path) -> dict[str, int]:
+    """Read the uniquely implied symbol -> retail address table from a tools/linkcmp.py --write-expected file."""
+    data = json.loads(path.read_text())
+    imp = data.get("implied")
+    return {k: int(v) for k, v in imp.items()} if isinstance(imp, dict) else {}
 
 
 def frozen_expected(path: Path) -> dict[tuple[str, str | None], int]:
-    """A tools/linkcmp.py --write-expected file: symbol -> address, for whichever object defines the symbol."""
-    return {(n, None): a for n, a in json.loads(path.read_text())["functions"].items()}
+    """A tools/linkcmp.py --write-expected file: prefers object-qualified entries when present so statics
+    cannot collide or leak across objects, falling back to bare symbol -> address for legacy expected files."""
+    data = json.loads(path.read_text())
+    by_obj = data.get("functions_by_object")
+    if isinstance(by_obj, dict) and by_obj:
+        static_entries = set(data.get("static_functions_by_object", ()))
+        ext_names = set(data.get("functions", ()))
+        out = ExpectedMap()
+        for k, a in by_obj.items():
+            obj, sep, sym = k.partition("::")
+            if sep:
+                key = (sym, obj.lower())
+                out[key] = a
+                if k in static_entries or (ext_names and sym not in ext_names):
+                    out.static_keys.add(key)
+        return out
+    return ExpectedMap({(n, None): a for n, a in data["functions"].items()})
 
 
-def lookup(expected: dict[tuple[str, str | None], int], name: str, obj: str) -> int | None:
-    """The symbol's retail address in this object; else, for a symbol whose every entry names one address (an
-    external, or an inline annotated where another object's copy survived the link), that address."""
-    a = expected.get((name, obj.lower()))
-    if a is not None:
-        return a
-    found = {v for (n, _o), v in _by_name(expected).get(name, ())}
-    return found.pop() if len(found) == 1 else None
+def unique_addresses(expected: dict[tuple[str, str | None], int]) -> dict[str, int | None]:
+    """Build the fallback index once per comparison. Static (file-local) entries never enter the fallback,
+    and an external name with conflicting addresses stays ambiguous."""
+    static_keys = getattr(expected, "static_keys", ())
+    by_name: dict[str, int | None] = {}
+    for (name, obj), address in expected.items():
+        if (name, obj) in static_keys:
+            continue
+        if by_name.setdefault(name, address) != address:
+            by_name[name] = None
+    return by_name
 
 
-_name_index: dict[int, dict[str, list]] = {}
-
-
-def _by_name(expected: dict) -> dict[str, list]:
-    key = id(expected)
-    if key not in _name_index:
-        index: dict[str, list] = {}
-        for (n, o), v in expected.items():
-            index.setdefault(n, []).append(((n, o), v))
-        _name_index.clear()
-        _name_index[key] = index
-    return _name_index[key]
+def lookup(expected: dict[tuple[str, str | None], int], name: str, obj: str,
+           by_name: dict[str, int | None] | None = None) -> int | None:
+    """Prefer the object's own symbol. Fall back only when all copies agree on the address.
+    For repeated queries, pass unique_addresses(expected) while the table stays unchanged."""
+    address = expected.get((name, obj.lower()))
+    if address is not None:
+        return address
+    if by_name is None:
+        by_name = unique_addresses(expected)
+    return by_name.get(name)
 
 
 def chain(pairs: list[tuple[int, int, str]]) -> list[int]:
@@ -111,12 +156,13 @@ def chain(pairs: list[tuple[int, int, str]]) -> list[int]:
 
 def placement(linkdir: Path, exp: dict[tuple[str, str | None], int]) -> dict:
     ours = code_symbols(linkdir / "BEA.map")
+    by_name = unique_addresses(exp)
     our_addr: dict[tuple[str, str], int] = {}  # (name, object) -> our address
     paired: dict[tuple[str, str], int] = {}    # (name, object) -> retail address
     for a, n, o, _i in ours:
         if (n, o) not in our_addr:
             our_addr[(n, o)] = a
-            r = lookup(exp, n, o)
+            r = lookup(exp, n, o, by_name)
             if r is not None:
                 paired[(n, o)] = r
     our_starts = [a for a, _n, _o, _i in ours]
@@ -147,7 +193,7 @@ def placement(linkdir: Path, exp: dict[tuple[str, str | None], int]) -> dict:
             continue
         lo, hi = bisect.bisect_right(our_starts, oa), bisect.bisect_left(our_starts, ob)
         ours_only = [(n, our_span(a), o) for a, n, o, _i in ours[lo:hi]
-                     if not ra < (lookup(exp, n, o) or 0) < rb]
+                     if not ra < (lookup(exp, n, o, by_name) or 0) < rb]
         rlo, rhi = bisect.bisect_right(rstarts, ra), bisect.bisect_left(rstarts, rb)
         retail_only = [(retail[a].name, retail_span(a)) for a in rstarts[rlo:rhi] if a not in retail_named]
         sizes = [s for _n, s in retail_only]                  # same-size items on both sides (unnamed initializer
@@ -177,6 +223,8 @@ def placement(linkdir: Path, exp: dict[tuple[str, str | None], int]) -> dict:
     inline = {(n, o) for _a, n, o, i in ours if i}
     first_r: dict[str, int] = {}
     first_o: dict[str, int] = {}
+    all_first_r: dict[str, int] = {}
+    all_first_o: dict[str, int] = {}
     count: dict[str, int] = {}
     off_chain: dict[str, int] = {}
     for r, o, k in pairs:
@@ -185,21 +233,25 @@ def placement(linkdir: Path, exp: dict[tuple[str, str | None], int]) -> dict:
             continue
         count[x] = count.get(x, 0) + 1
         off_chain[x] = off_chain.get(x, 0) + (k not in on_chain)
+        all_first_r[x] = min(all_first_r.get(x, r), r)
+        all_first_o[x] = min(all_first_o.get(x, o), o)
         if k in on_chain:                     # chain functions keep one order in both images
             first_r[x] = min(first_r.get(x, r), r)
             first_o[x] = min(first_o.get(x, o), o)
     order_r = sorted(first_r, key=first_r.get)
     order_o = sorted(first_o, key=first_o.get)
+    all_order_r = sorted(all_first_r, key=all_first_r.get)
+    all_order_o = sorted(all_first_o, key=all_first_o.get)
+    object_order_differs = (order_r != order_o) or (all_order_r != all_order_o)
     regions = []
-    if order_r != order_o:
-        print("object order differs at", [(x, y) for x, y in zip(order_r, order_o) if x != y][:5], file=sys.stderr)
-    if order_r == order_o:
+    if object_order_differs:
+        print("object order differs at", [(x, y) for x, y in zip(all_order_r, all_order_o) if x != y][:5], file=sys.stderr)
+    else:
         for x, y in zip(order_r, order_r[1:]):
             lr, lo = first_r[y] - first_r[x], first_o[y] - first_o[x]
             regions.append({"object": x, "delta": lo - lr, "retail": [f"{first_r[x]:08x}", f"{first_r[y]:08x}"],
                             "ours": [f"{first_o[x]:08x}", f"{first_o[y]:08x}"], "own_paired": count[x],
                             "out_of_order": off_chain[x]})
-    object_order_differs = order_r != order_o
     return {"pairs": len(pairs), "chain": len(keep), "misplaced": misplaced, "events": events,
             "regions": regions, "object_order_differs": object_order_differs,
             "start_offset": (first[1] - first[0]) if first else 0, "end_offset": (last[1] - last[0]) if last else 0}

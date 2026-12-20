@@ -75,10 +75,11 @@ OBJECT_ORDER = decomp.CONFIG / "link-objects.txt"
 LIBRARY_ORDER = decomp.CONFIG / "link-library-order.txt"
 THUNKS = decomp.CONFIG / "link-thunks.txt"
 ROOTS = {"vc6": decomp.VC6, "lab": decomp.LAB}
-# Stage options: the remaining unresolved symbols are forced (held rows and libraries not yet admitted); the DirectX 8
-# libraries some objects name by default are not inputs.
+# Base linker options: no /FORCE flags by default. /FORCE:MULTIPLE is added only when thunks.obj overrides
+# import-library thunk members (and every resulting LNK4006 is checked against config/link-thunks.txt), or when
+# --allow-force is passed explicitly for diagnostic incomplete links.
 OPTIONS = ["/nologo", "/VERBOSE", "/MACHINE:IX86", "/SUBSYSTEM:WINDOWS", "/FIXED", "/OPT:REF", "/OPT:ICF",
-           "/INCREMENTAL:NO", "/FORCE:UNRESOLVED", "/FORCE:MULTIPLE",
+           "/INCREMENTAL:NO",
            "/NODEFAULTLIB:d3dx8.lib", "/NODEFAULTLIB:d3d8.lib", "/NODEFAULTLIB:d3dxof.lib",
            "/NODEFAULTLIB:nvtristrip.lib"]    # NvTriStrip's own object names its library; it links as listed members
 
@@ -161,10 +162,11 @@ def library_layout(text: str, libs: list[Path], out: Path, third: list[Path]) ->
     return objs + ([] if placed else third)
 
 
-def objects(build: Path, order: str | None = None, src: Path | None = None) -> list[Path]:
+def objects(build: Path, order: str | None = None, src: Path | None = None, *, strict_manifest: bool = False) -> list[Path]:
     """build's objects: in the order's listing (source paths relative to src/, .cpp or .c, one per line, '#' comments),
     then any unlisted ones alphabetically by file name. An object names one source: a listing that gives both X.cpp and
-    X.c is refused, as is an object src (when given) has both sources for."""
+    X.c is refused, as is an object src (when given) has both sources for. With strict_manifest=True and src given,
+    refuses stale/unlisted .obj files under build/ whose source does not exist in src/."""
     rank = {}
     for line in (order or "").splitlines():
         if line.strip() and not line.startswith("#") and line.strip() != "[after libraries]":
@@ -172,15 +174,34 @@ def objects(build: Path, order: str | None = None, src: Path | None = None) -> l
     for name in rank:
         if name.endswith(".c") and name + "pp" in rank:
             raise SystemExit(f"link-objects: {name} and {name}pp would both name {name[:-2]}.obj")
+    valid_stems: set[str] = set()
     if src is not None:
         for c in src.rglob("*.c"):
             if c.with_suffix(".cpp").exists():
                 raise SystemExit(f"{c} and {c.with_suffix('.cpp')} would both build {c.stem}.obj")
+            valid_stems.add(c.relative_to(src).with_suffix("").as_posix().lower())
+        for cpp in src.rglob("*.cpp"):
+            rel_s = cpp.relative_to(src).with_suffix("").as_posix().lower()
+            if rel_s != "pch":
+                valid_stems.add(rel_s)
+    found_objs = [p for p in build.rglob("*.obj") if p.relative_to(build).parts[0].lower() != "pch"]
+    if strict_manifest and src is not None:
+        found_stems = {p.relative_to(build).with_suffix("").as_posix().lower() for p in found_objs}
+        stale = [
+            p.relative_to(build).as_posix()
+            for p in found_objs
+            if p.relative_to(build).with_suffix("").as_posix().lower() not in valid_stems
+        ]
+        if stale:
+            raise SystemExit(f"{build}: stale/unlisted object(s) not backed by src/: {stale[:10]}")
+        missing = sorted(valid_stems - found_stems)
+        if missing:
+            raise SystemExit(f"{build}: missing compiled object(s) for src/ ({len(missing)}): {missing[:10]}")
     def key(p: Path):
         rel = p.relative_to(build).with_suffix("").as_posix().lower()
         place = rank.get(rel + ".cpp", rank.get(rel + ".c", len(rank)))
         return (place, p.name.lower(), str(p))
-    return sorted(build.rglob("*.obj"), key=key)
+    return sorted(found_objs, key=key)
 
 
 def late_objects(objs: list[Path], build: Path, order: str | None = None) -> list[Path]:
@@ -200,8 +221,10 @@ def late_objects(objs: list[Path], build: Path, order: str | None = None) -> lis
     return [p for p in objs if name(p) + ".cpp" in late or name(p) + ".c" in late]
 
 
-def response(objs: list[Path], libs: list[Path], out: Path, order: Path | None = None) -> str:
-    opts = OPTIONS + ([f"/ORDER:@{decomp.winpath(order)}"] if order else []) + [f"/MAP:{decomp.winpath(out / 'BEA.map')}", f"/OUT:{decomp.winpath(out / 'BEA.exe')}"]
+def response(objs: list[Path], libs: list[Path], out: Path, order: Path | None = None,
+             extra_options: list[str] | None = None) -> str:
+    opts = OPTIONS + list(extra_options or []) + ([f"/ORDER:@{decomp.winpath(order)}"] if order else []) + \
+        [f"/MAP:{decomp.winpath(out / 'BEA.map')}", f"/OUT:{decomp.winpath(out / 'BEA.exe')}"]
     return "\n".join(opts + [decomp.winpath(p) for p in objs] + [decomp.winpath(p) for p in libs]) + "\n"
 
 
@@ -235,7 +258,31 @@ def alias_object(pairs: list[tuple[str, str]]) -> bytes:
 
 def read_thunks(text: str) -> list[str]:
     """The thunk symbols of a link-thunks file, in order: SYMBOL<TAB>DLL<TAB>import name; '#' lines are comments."""
-    return [line.split("\t")[0] for line in text.splitlines() if line.strip() and not line.startswith("#")]
+    return [line.split("\t")[0].strip() for line in text.splitlines() if line.strip() and not line.startswith("#")]
+
+
+EXPECTED_THUNK_COUNT = 32
+THUNK_DLL_TO_LIB: dict[str, str] = {
+    "dsound.dll": "dsound.lib",
+    "avifil32.dll": "vfw32.lib",
+    "zlib.dll": "zlib.lib",
+    "ogg.dll": "ogg.lib",
+    "vorbis.dll": "vorbis.lib",
+    "version.dll": "version.lib",
+}
+
+
+def read_thunk_specs(text: str) -> dict[str, str]:
+    """Map thunk symbol -> expected lowercase DLL name from config/link-thunks.txt."""
+    out: dict[str, str] = {}
+    for line in text.splitlines():
+        if not line.strip() or line.startswith("#"):
+            continue
+        parts = line.split("\t")
+        if len(parts) < 3 or not parts[0].strip() or not parts[1].strip() or not parts[2].strip():
+            raise SystemExit(f"config/link-thunks.txt: malformed thunk line: {line!r}")
+        out[parts[0].strip()] = parts[1].strip().lower()
+    return out
 
 
 def thunk_object(names: list[str]) -> bytes:
@@ -358,39 +405,122 @@ def native_crt_loaded(trace: str) -> bool:
 
 
 def unresolved(log: str) -> list[str]:
-    """Each unresolved symbol once, by its decorated name where the linker gives one."""
+    """Each unresolved symbol once, by its decorated name where the linker gives one (handles LNK2001 and LNK2019).
+    Strips any 'referenced in function ...' caller clause first so a caller's decorated name is never parsed as the target."""
     found = set()
     for line in log.splitlines():
         if "LNK2001" in line or "LNK2019" in line:
-            m = re.search(r"\((\?\S+)\)\s*$", line) or re.search(r"unresolved external symbol (\S+)", line)
+            head = line.split("referenced in function", 1)[0]
+            m = re.search(r"unresolved external symbol .*?\((\?\S+)\)", head) or \
+                re.search(r'unresolved external symbol ([^\s"]+)', head)
             if m:
                 found.add(m.group(1))
     return sorted(found)
 
 
+_MULT_DEF_RE = re.compile(
+    r"^\s*(?P<second>[^:\r\n]+?)\s*:\s*(?:warning|error)\s+LNK(?:2005|4006):\s*"
+    r"(?:.*?\((?P<cpp>\?\S+)\)|(?P<c>[^\s\"]+))\s+already defined in\s+(?P<first>\S+)"
+)
+_IMPORT_LIB_OWNER_RE = re.compile(r"^(?P<lib>[^(\s]+\.lib)\((?P<dll>[^)\s]+)\)$", re.I)
+
+
+def multiply_defined_details(log: str) -> tuple[list[tuple[str, str, str]], list[str]]:
+    """Return ([(symbol, first_owner, second_owner), ...], unparsed_lines) for every LNK2005/LNK4006 diagnostic."""
+    found: set[tuple[str, str, str]] = set()
+    unparsed: list[str] = []
+    for line in log.splitlines():
+        if "LNK2005" not in line and "LNK4006" not in line:
+            continue
+        m = _MULT_DEF_RE.match(line)
+        if not m:
+            unparsed.append(line.strip())
+            continue
+        sym = m.group("cpp") or m.group("c")
+        first = m.group("first").rstrip(";")
+        second = m.group("second").strip()
+        found.add((sym, first, second))
+    return sorted(found), unparsed
+
+
+def multiply_defined(log: str) -> list[tuple[str, str]]:
+    """Each (symbol, first_owner) from LNK2005/LNK4006 diagnostics (both decorated C++ and undecorated C symbols)."""
+    details, _unparsed = multiply_defined_details(log)
+    return sorted({(sym, first) for sym, first, _second in details})
+
+
+def verify_multiply_defined(log: str, thunk_specs: dict[str, str],
+                            pinned_libs: set[str],
+                            *, expected_count: int | None = None) -> tuple[list[str], list[str], list[str], list[str]]:
+    """Validate every LNK2005/LNK4006 line against expected thunks.obj overrides, requiring per-symbol
+    import-library/DLL owner agreement (e.g. dsound.lib(DSOUND.dll), VFW32.LIB(AVIFIL32.dll)) and exact count.
+    Returns (all_syms, unexpected_syms, missing_expected_thunks, unparsed_lines)."""
+    details, unparsed = multiply_defined_details(log)
+    all_syms = sorted({sym for sym, _first, _second in details})
+    unexpected: set[str] = set()
+    seen_expected: set[str] = set()
+    pinned_low = {p.lower() for p in pinned_libs}
+    if expected_count is not None and len(thunk_specs) != expected_count:
+        unexpected.add(f"<thunk-spec-count:{len(thunk_specs)}!=expected:{expected_count}>")
+    for sym, first, second in details:
+        expected_dll = thunk_specs.get(sym)
+        expected_lib = THUNK_DLL_TO_LIB.get(expected_dll) if expected_dll is not None else None
+        m_imp = _IMPORT_LIB_OWNER_RE.fullmatch(second)
+        if (expected_dll is not None
+                and expected_lib is not None
+                and first.lower() == "thunks.obj"
+                and m_imp is not None
+                and m_imp.group("lib").lower() == expected_lib
+                and m_imp.group("lib").lower() in pinned_low
+                and m_imp.group("dll").lower() == expected_dll):
+            seen_expected.add(sym)
+        else:
+            unexpected.add(f"{sym} ({second} vs {first})")
+    missing = sorted(set(thunk_specs) - seen_expected) if thunk_specs else []
+    return all_syms, sorted(unexpected), missing, unparsed
+
+
 def link(build: Path, out: Path, with_provisional: bool = True, order: Path | None = None,
-         lib_order: Path | None = None) -> dict:
+         lib_order: Path | None = None, allow_force: bool = False) -> dict:
     decomp.check_toolchain()
     decomp.require_inputs("LAB")
     roots = {"vc6": decomp.VC6, "lab": decomp.LAB}
     inputs = read_inputs(INPUTS.read_text(), roots)
     verify(inputs)
-    objs = objects(build, OBJECT_ORDER.read_text() if OBJECT_ORDER.exists() else None, decomp.ROOT / "src")
+    objs = objects(build, OBJECT_ORDER.read_text() if OBJECT_ORDER.exists() else None, decomp.ROOT / "src",
+                   strict_manifest=True)
     if not objs:
         raise SystemExit(f"{build}: no objects (run tools/decomp.py check first)")
     out.mkdir(parents=True, exist_ok=True)
     third = third_party(out)
     members = library_layout(lib_order.read_text(), [p for p, _ in inputs], out, third) if lib_order else third
-    if lib_order and THUNKS.exists():       # LINK CONCESSION (config/link-thunks.txt): retail's 32 thunks before the CRT
-        (out / "thunks.obj").write_bytes(thunk_object(read_thunks(THUNKS.read_text())))
+    thunk_specs: dict[str, str] = {}
+    if lib_order:                           # LINK CONCESSION (config/link-thunks.txt): retail's 32 thunks before the CRT
+        if not THUNKS.exists():
+            raise SystemExit(f"{THUNKS}: missing required thunk table for lib_order link")
+        thunks_text = THUNKS.read_text()
+        thunks = read_thunks(thunks_text)
+        thunk_specs = read_thunk_specs(thunks_text)
+        if len(thunk_specs) != EXPECTED_THUNK_COUNT:
+            raise SystemExit(
+                f"{THUNKS}: expected {EXPECTED_THUNK_COUNT} thunk entries, found {len(thunk_specs)}"
+            )
+        (out / "thunks.obj").write_bytes(thunk_object(thunks))
         members = [out / "thunks.obj"] + members
     late = late_objects(objs, build, OBJECT_ORDER.read_text() if OBJECT_ORDER.exists() else None)
     objs = [o for o in objs if o not in late]
     extra = members + (provisional(out) if with_provisional else []) + late
     for name in ("BEA.exe", "BEA.map"):
         (out / name).unlink(missing_ok=True)
+    extra_opts: list[str] = []
+    if allow_force:
+        extra_opts += ["/FORCE:UNRESOLVED", "/FORCE:MULTIPLE"]
+    elif thunk_specs:
+        # thunks.obj intentionally supplies the 32 retail-ordered jmp [IAT] stubs ahead of the import libraries' own
+        # short-import stubs; every resulting LNK4006 is verified below against thunk_specs + pinned import libs.
+        extra_opts += ["/FORCE:MULTIPLE"]
     rsp = out / "link.rsp"
-    rsp.write_text(response(objs + extra, [p for p, _ in inputs], out, order))
+    rsp.write_text(response(objs + extra, [p for p, _ in inputs], out, order, extra_opts))
     prefix = link_prefix()
     env = dict(os.environ, WINEPREFIX=str(prefix), WINEDEBUG="-all,+loaddll", WINEDLLOVERRIDES="mscoree,mshtml=;msvcrt=n,b",
                WINEPATH=f"{decomp.winpath(decomp.VC6 / 'VC98/Bin')};{decomp.winpath(decomp.VC6 / 'Common/MSDev98/Bin')}",
@@ -414,19 +544,28 @@ def link(build: Path, out: Path, with_provisional: bool = True, order: Path | No
     log = (r.stdout + "\n".join(l for l in r.stderr.splitlines() if ":loaddll:" not in l)).replace("\r", "")
     (out / "link.log").write_text(log)
     exe = out / "BEA.exe"
+    pinned_lib_names = {p.name for p, _ in inputs}
+    all_mult, unexpected_mult, missing_mult, unparsed_mult = verify_multiply_defined(
+        log, thunk_specs, pinned_lib_names,
+        expected_count=EXPECTED_THUNK_COUNT if lib_order else None,
+    )
     manifest = {"linker": [str(decomp.VC6 / "VC98/Bin/LINK.EXE"), sha256(decomp.VC6 / "VC98/Bin/LINK.EXE")],
                 "crt": [str(NATIVE_CRT), sha256(prefix / "drive_c/windows/syswow64/msvcrt.dll"), str(prefix)],
-                "options": OPTIONS, "objects": [[str(p), sha256(p)] for p in objs],
+                "options": OPTIONS + extra_opts, "objects": [[str(p), sha256(p)] for p in objs],
                 "lib_order": str(lib_order) if lib_order else None,
                 "provisional": [[str(p), sha256(p)] for p in extra],
                 "libraries": [[str(p), d] for p, d in inputs], "returncode": r.returncode,
                 "unresolved": unresolved(log),
-                "multiply_defined": sorted(set(re.findall(r"LNK(?:2005|4006): .*?\((\S+)\) already defined", log))),
+                "multiply_defined": all_mult,
+                "unexpected_multiply_defined": unexpected_mult,
+                "missing_expected_overrides": missing_mult,
+                "unparsed_multiply_defined": unparsed_mult,
                 "exe_sha256": sha256(exe) if exe.exists() else None}
     (out / "manifest.json").write_text(json.dumps(manifest, indent=1) + "\n")
     print(f"{len(objs)} objects, {len(extra)} library members, third-party and provisional, {len(inputs)} libraries | "
           f"link return code {r.returncode} | "
-          f"unresolved {len(manifest['unresolved'])} | multiply defined {len(manifest['multiply_defined'])} | "
+          f"unresolved {len(manifest['unresolved'])} | multiply defined {len(all_mult)} "
+          f"(unexpected {len(unexpected_mult)}, missing {len(missing_mult)}, unparsed {len(unparsed_mult)}) | "
           f"{exe if exe.exists() else 'no executable'}", flush=True)
     return manifest
 
@@ -442,14 +581,31 @@ def main() -> None:
     lib.add_argument("--lib-order", type=Path, help=f"library members in link order (default {LIBRARY_ORDER.name})")
     lib.add_argument("--no-lib-order", action="store_true", help="leave the library members to the linker's own pulls")
     ap.add_argument("--no-provisional", action="store_true", help="leave out linklib/ (the link then leaves symbols unresolved)")
+    ap.add_argument("--allow-force", action="store_true",
+                    help="pass /FORCE:UNRESOLVED /FORCE:MULTIPLE and allow unresolved/multiply-defined symbols (diagnostic)")
     a = ap.parse_args()
     out = a.out.resolve()
     if not a.no_compare:
         decomp.require_inputs("SPECIMEN")
     lib_order = None if a.no_lib_order else (a.lib_order or (LIBRARY_ORDER if LIBRARY_ORDER.exists() else None))
     manifest = link(a.build.resolve(), out, not a.no_provisional, a.order.resolve() if a.order else None,
-                    lib_order.resolve() if lib_order else None)
-    if manifest["exe_sha256"] and not a.no_compare:
+                    lib_order.resolve() if lib_order else None, allow_force=a.allow_force)
+    if manifest["returncode"] != 0:
+        raise SystemExit(f"LINK.EXE failed with return code {manifest['returncode']} (see {out / 'link.log'})")
+    if not manifest["exe_sha256"] or not (out / "BEA.map").is_file():
+        raise SystemExit(f"LINK.EXE did not produce BEA.exe and BEA.map (see {out / 'link.log'})")
+    if not a.allow_force and manifest["unresolved"]:
+        raise SystemExit(f"link left {len(manifest['unresolved'])} unresolved symbol(s): {manifest['unresolved'][:10]}")
+    if not a.allow_force and manifest["unexpected_multiply_defined"]:
+        raise SystemExit(f"link had {len(manifest['unexpected_multiply_defined'])} unexpected multiply-defined symbol(s): "
+                         f"{manifest['unexpected_multiply_defined'][:10]}")
+    if not a.allow_force and manifest.get("missing_expected_overrides"):
+        raise SystemExit(f"link missed {len(manifest['missing_expected_overrides'])} expected thunk override(s): "
+                         f"{manifest['missing_expected_overrides'][:10]}")
+    if not a.allow_force and manifest.get("unparsed_multiply_defined"):
+        raise SystemExit(f"link had {len(manifest['unparsed_multiply_defined'])} unparsed LNK2005/LNK4006 line(s): "
+                         f"{manifest['unparsed_multiply_defined'][:5]}")
+    if not a.no_compare:
         cmd = [sys.executable, str(Path(__file__).with_name("linkcmp.py")), str(out / "BEA.exe"),
                "--map", str(out / "BEA.map"), "--json", str(out / "linkcmp.json")]
         if a.expected:
